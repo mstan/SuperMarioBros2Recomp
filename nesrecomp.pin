@@ -1,4 +1,4 @@
-# nesrecomp.pin — pins this game's expected nesrecomp version.
+﻿# nesrecomp.pin â€” pins this game's expected nesrecomp version.
 #
 # Super Mario Bros. 2 is being stood up on the feat/smb23-standup branch
 # (worktree F:/Projects/nesrecomp/_wt-smb23, branched off master @ a98706f).
@@ -8,4 +8,4 @@
 #   `git -C nesrecomp rev-parse HEAD`.
 
 branch = feat/smb23-standup
-sha    = a98706f419ad8ca6b5113af8bcb8b7ac0497fff2
+sha    = 84427bb57a1d449c4ceebbeeaa080ff7e9a615a2

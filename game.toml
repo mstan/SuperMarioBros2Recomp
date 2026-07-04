@@ -18,3 +18,9 @@ push_all_jsr = true
 [[extra_func]]
 addr = 0x82ED
 bank = 1
+
+# Second target from the same $816E dispatch table (owner play session,
+# character select path). Same finder gap as $82ED.
+[[extra_func]]
+addr = 0x8264
+bank = 1
