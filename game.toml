@@ -10,3 +10,11 @@
 [game]
 output_prefix = "super-mario-bros-2"
 push_all_jsr = true
+
+# Gameplay dispatch target surfaced by the runtime miss log (frame 2058,
+# World 1-1: JSR-dispatched $82ED in bank 1 from call_site $816E). Reached
+# only through runtime pointer dispatch the finder cannot resolve statically.
+# TODO(finder): cross-bank/indirect-target resolution would make this unnecessary.
+[[extra_func]]
+addr = 0x82ED
+bank = 1
