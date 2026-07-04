@@ -1,0 +1,41 @@
+# --- Build output ---
+build/
+build_debug/
+build_release/
+release/
+
+# --- Copyrighted game data (NEVER commit) ---
+# The ROM, its extracted PRG/CHR bank dumps, SRAM saves, and ROM archives are
+# Nintendo's copyrighted material. They must be supplied locally by the user.
+*.nes
+*.NES
+*.zip
+banks/
+*.bin
+*.sav
+*.srm
+*.chr
+*.chr.bin
+chr_dump/
+tiles/
+
+# --- Ghidra reverse-engineering workspace ---
+# The .rep databases embed the raw loaded bank bytes (a copy of the copyrighted
+# ROM), and the lock files are transient. Keep RE work local.
+ghidra/
+
+# --- nesrecomp framework (cloned by setup.bat / pinned in nesrecomp.pin) ---
+# Here this is a symlink/junction to the shared worktree; never track it.
+nesrecomp
+nestopia-core
+
+# --- Logs and transient runtime artifacts ---
+*.log
+.mcp.json
+debug.ini
+*.cdl
+*.mlbl
+*.cht
+
+# NOTE: generated/ is intentionally COMMITTED for reproducibility — it lets the
+# project build without the ROM (the recompiler output is the deliverable).

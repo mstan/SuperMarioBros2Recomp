@@ -1,0 +1,12 @@
+# game.toml — Super Mario Bros. 2 (USA) (NES, Mapper 4 / MMC3, 128KB PRG / 128KB CHR)
+#
+# Mapper / PRG / CHR sizes are read from the iNES header automatically; only
+# output_prefix names the generated files.
+#
+# push_all_jsr: every JSR pushes the full return address so runtime dispatch
+# (and any stack-reading idioms) see a faithful 6502 stack. Matches the other
+# MMC3 titles (Mega Man 3, Kirby's Adventure).
+
+[game]
+output_prefix = "super-mario-bros-2"
+push_all_jsr = true
