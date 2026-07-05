@@ -1,12 +1,15 @@
-﻿# nesrecomp.pin â€” pins this game's expected nesrecomp version.
+# nesrecomp.pin — pins this game's expected nesrecomp version.
 #
-# Super Mario Bros. 2 is being stood up on the feat/smb23-standup branch
-# (worktree F:/Projects/nesrecomp/_wt-smb23, branched off master @ a98706f).
-# The junction ./nesrecomp -> F:/Projects/nesrecomp/_wt-smb23 points at it.
+# SMB2 is FROZEN at engine 4d3e659 — the commit its playable build was
+# generated and validated against (later engine dispatch work is not yet
+# re-validated for SMB2). 4d3e659 is an ancestor of engine master since the
+# 2026-07-05 merge (f693eb5). The junction ./nesrecomp ->
+# F:/Projects/nesrecomp/nesrecomp (main repo, on master), so a rebuild
+# requires either rolling this pin forward (regen + revalidate) or checking
+# the engine out at 4d3e659.
 #
 #   sha takes precedence over branch; the CMake pin check compares this against
 #   `git -C nesrecomp rev-parse HEAD`.
 
-branch = feat/smb23-standup
+branch = master
 sha    = 4d3e659aa956299c1d11250bb47d99e1f60fc5ca
-
