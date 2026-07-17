@@ -48,7 +48,3 @@ endif()
 # recomp-ui/ is a directory junction -> the shared recomp-ui checkout.
 include(${CMAKE_SOURCE_DIR}/recomp-ui/recomp_ui.cmake)
 recomp_target_launcher_ui(SuperMarioBros2Recomp BOXART ${CMAKE_SOURCE_DIR}/boxart.tga)
-if(WIN32)
-    # OpenGL for the ImGui GL3 backend.
-    target_link_libraries(SuperMarioBros2Recomp PRIVATE opengl32)
-endif()

@@ -39,5 +39,4 @@ debug.ini
 # NOTE: generated/ is intentionally COMMITTED for reproducibility — it lets the
 # project build without the ROM (the recompiler output is the deliverable).
 
-# recomp-ui launcher is a junction to the shared checkout (submodule later).
 build_ui/
