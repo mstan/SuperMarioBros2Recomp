@@ -26,7 +26,6 @@ ghidra/
 
 # --- nesrecomp framework (cloned by setup.bat / pinned in nesrecomp.pin) ---
 # Here this is a symlink/junction to the shared worktree; never track it.
-nesrecomp
 nestopia-core
 
 # --- Logs and transient runtime artifacts ---
@@ -41,5 +40,4 @@ debug.ini
 # project build without the ROM (the recompiler output is the deliverable).
 
 # recomp-ui launcher is a junction to the shared checkout (submodule later).
-recomp-ui
 build_ui/
