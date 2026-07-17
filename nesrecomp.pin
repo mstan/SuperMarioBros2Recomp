@@ -12,4 +12,4 @@
 #   `git -C nesrecomp rev-parse HEAD`.
 
 branch = master
-sha    = 4d3e659aa956299c1d11250bb47d99e1f60fc5ca
+sha    = b018c86d85fc4653fc7596d9748d36aea2e49f36
