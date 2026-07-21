@@ -24,6 +24,8 @@ tiles/
 # ROM), and the lock files are transient. Keep RE work local.
 ghidra/
 
+# --- nesrecomp framework (cloned by setup.bat / pinned in nesrecomp.pin) ---
+# Here this is a symlink/junction to the shared worktree; never track it.
 nestopia-core
 
 # --- Logs and transient runtime artifacts ---
@@ -36,3 +38,5 @@ debug.ini
 
 # NOTE: generated/ is intentionally COMMITTED for reproducibility — it lets the
 # project build without the ROM (the recompiler output is the deliverable).
+
+build_ui/
