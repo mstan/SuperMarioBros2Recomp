@@ -35,6 +35,12 @@ debug.ini
 *.cdl
 *.mlbl
 *.cht
+boxart.tga
+smoke*.json
+smoke*.err
+mapper_trace*.csv
+*_auto_entries.csv
+*_finder_audit.csv
 
 # NOTE: generated/ is intentionally COMMITTED for reproducibility — it lets the
 # project build without the ROM (the recompiler output is the deliverable).
