@@ -15,12 +15,18 @@ include(${NESRECOMP_ROOT}/runner/runner.cmake)
 list(APPEND CMAKE_PREFIX_PATH "${NESRECOMP_ROOT}/runner/external/SDL2/cmake")
 find_package(SDL2 REQUIRED)
 
+file(GLOB SMB2_GEN CONFIGURE_DEPENDS
+    "${CMAKE_SOURCE_DIR}/generated/super-mario-bros-2_full*.c"
+)
+
 add_executable(SuperMarioBros2Recomp
     ${NESRECOMP_RUNNER_SOURCES}
     extras.c
-    generated/super-mario-bros-2_full.c
+    ${SMB2_GEN}
     generated/super-mario-bros-2_dispatch.c
 )
+
+target_compile_definitions(SuperMarioBros2Recomp PRIVATE NESRECOMP_SPLIT_PARTS_EXTERNAL)
 
 target_include_directories(SuperMarioBros2Recomp PRIVATE
     ${NESRECOMP_RUNNER_INCLUDE_DIRS}

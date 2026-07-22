@@ -24,3 +24,8 @@ bank = 1
 [[extra_func]]
 addr = 0x8264
 bank = 1
+
+# Boot-state handler reached through the bank-0 runtime dispatch table.
+[[extra_func]]
+addr = 0x8B5E
+bank = 0
