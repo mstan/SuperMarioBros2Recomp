@@ -11,6 +11,35 @@
 output_prefix = "super-mario-bros-2"
 push_all_jsr = true
 
+[[mod_function_hook]]
+addr = 0x8256 # CheckObjectSpawnBoundaries (PRG pair 2/3)
+bank = 1
+[[mod_function_hook]]
+addr = 0x88E8 # HandleEnemyScreenBounds
+bank = 1
+[[mod_function_hook]]
+addr = 0x9B1B # RenderSprite
+bank = 1
+[[mod_function_hook]]
+addr = 0x9BB3 # RenderSprite_DrawObject
+bank = 1
+[[mod_function_hook]]
+addr = 0xB7E5 # CheckCollisionWithPlayer: isolated distant residents
+bank = 1
+
+[[extra_func]]
+addr = 0x827D # CheckObjectHorizontalSpawnBoundaries_InitializePage
+bank = 1
+[[extra_func]]
+addr = 0x8894 # ScreenSpriteClipping_Horizontal
+bank = 1
+[[extra_func]]
+addr = 0x9AB5 # SetSpriteTempScreenPosition
+bank = 1
+[[extra_func]]
+addr = 0x823D # HandleEnemyState
+bank = 1
+
 # Gameplay dispatch target surfaced by the runtime miss log (frame 2058,
 # World 1-1: JSR-dispatched $82ED in bank 1 from call_site $816E). Reached
 # only through runtime pointer dispatch the finder cannot resolve statically.

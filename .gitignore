@@ -2,6 +2,7 @@
 build/
 build_debug/
 build_release/
+build_subspace/
 release/
 
 # --- Copyrighted game data (NEVER commit) ---
@@ -45,3 +46,4 @@ generated/
 
 
 build_ui/
+__pycache__/

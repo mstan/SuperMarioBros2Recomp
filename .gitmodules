@@ -4,3 +4,6 @@
 [submodule "recomp-ui"]
 	path = recomp-ui
 	url = https://github.com/mstan/recomp-ui.git
+[submodule "disasm/smb2"]
+	path = disasm/smb2
+	url = https://github.com/Xkeeper0/smb2.git
