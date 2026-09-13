@@ -1,12 +1,11 @@
 /*
  * extras.c — Super Mario Bros. 2 game-specific runner hooks
- * Implements game_extras.h (minimal stub, modeled on KirbysAdventureNESRecomp/extras.c).
- *
- * No game-specific logic yet — these are the hooks the runner links against.
+ * Implements game_extras.h and connects the opt-in widescreen mod to the runner.
  */
 #include "game_extras.h"
 #include "nes_runtime.h"
 #include "debug_server.h"
+#include "game_widescreen.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -25,18 +24,23 @@ const char *game_get_name(void) { return "Super Mario Bros. 2"; }
 
 void game_on_init(void) {
     debug_server_init(4370);
+    game_widescreen_init();
 }
 
 void game_on_frame(uint64_t frame_count) { (void)frame_count; }
 
-void game_post_nmi(uint64_t frame_count) { (void)frame_count; }
+void game_post_nmi(uint64_t frame_count) { (void)frame_count; game_widescreen_post_nmi(); }
 
 int game_handle_arg(const char *key, const char *val) {
-    (void)key; (void)val;
-    return 0;
+    return game_widescreen_arg(key, val);
 }
 
-const char *game_arg_usage(void) { return NULL; }
+const char *game_arg_usage(void) {
+    return "  --widescreen fit|16:9|21:9|32:9|off (experimental)\n"
+           "  --widescreen-hud edges|center\n"
+           "  --widescreen-enemies viewport|native\n"
+           "  --widescreen-camera center|room-edges\n";
+}
 
 void game_run_nmi(void) { func_NMI(); }
 
@@ -52,8 +56,8 @@ uint8_t game_ram_read_hook(uint16_t pc, uint16_t addr, uint8_t val) {
 void game_fill_frame_record(void *record) { (void)record; }
 
 int game_handle_debug_cmd(const char *cmd, int id, const char *json) {
-    (void)cmd; (void)id; (void)json;
-    return 0;
+    (void)json;
+    return game_widescreen_debug(cmd, id);
 }
 
 void game_post_render(uint32_t *framebuf) { (void)framebuf; }
