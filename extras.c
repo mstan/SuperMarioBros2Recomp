@@ -1,8 +1,6 @@
 /*
  * extras.c — Super Mario Bros. 2 game-specific runner hooks
- * Implements game_extras.h (minimal stub, modeled on KirbysAdventureNESRecomp/extras.c).
- *
- * No game-specific logic yet — these are the hooks the runner links against.
+ * Implements game_extras.h and connects the opt-in widescreen mod to the runner.
  */
 #include "game_extras.h"
 #include "nes_runtime.h"

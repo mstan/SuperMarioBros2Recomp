@@ -20,6 +20,11 @@ transitions, jars and Subspace use a centered native fallback. Ordinary vertical
 rooms render their original 256-pixel width with the scene backdrop outside it.
 The health sprites can be placed at the actual left screen edge.
 
+Pause and other static cards use the original centered PPU image. The game
+replaces the level graphics and palette for these screens; its `StackArea`
+rendering mode selects the fallback even while the decoded level remains loaded.
+Widescreen residents remain intact for unpausing and saving inside the pause card.
+
 Potion-door Subspace creates a single mirrored screen in `$0700`, with its own
 movement bounds and object creation. It intentionally remains at its original
 width. The wider scenery experiment was removed because the extra scenery was
@@ -89,6 +94,11 @@ then checks native pixels and RAM with camera anchoring, Subspace entry/exit and
 replay, aspect presets, live Fit resizing, and the saved mod option. The right-edge
 case uses debug return coordinates followed by the original game's Subspace-exit
 redraw; it is a rendering check, not a playthrough to the stage exit.
+
+`tests/widescreen_pause_probe.py` reproduces Start from an owner gameplay save.
+It checks native pause-card pixels and black margins, frozen resident updates,
+unpause state, and paused-save replay across all fixed aspects and both camera
+policies. The 32:9 unpaused scene and RAM match the pre-fix binary.
 
 ## Experimental limits
 

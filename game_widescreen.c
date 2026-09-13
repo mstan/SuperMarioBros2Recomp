@@ -313,7 +313,10 @@ static int render(uint32_t *out,int width,int height,int x0,const uint32_t *nati
     (void)native;(void)user;
     /* Subspace and jars really are one-screen rooms. Preserve their original
      * centered presentation rather than showing inaccessible scenery. */
-    if(!s_enabled||!gameplay()||R(InSubspaceOrJar)||!(g_ppumask&8)) {
+    /* StackArea bit 7 distinguishes gameplay/transition rendering from static
+     * cards. Pause swaps CHR, palettes and nametables while leaving the decoded
+     * level initialized. Keep residents intact; only hand presentation back. */
+    if(!s_enabled||!gameplay()||!(R(StackArea)&0x80)||R(InSubspaceOrJar)||!(g_ppumask&8)) {
         s_seam_errors=s_seam_samples=0;s_fallback_frames++;return 0;
     }
     uint8_t ctrl=g_ppuctrl,sx=g_ppuscroll_x,sy=g_ppuscroll_y;

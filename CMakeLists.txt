@@ -58,7 +58,7 @@ if(MSVC)
 endif()
 
 # ---- Pre-boot GUI launcher (recomp-ui / Dear ImGui) ----
-# recomp-ui/ is a directory junction -> the shared recomp-ui checkout.
+# recomp-ui/ is the pinned shared launcher submodule.
 include(${CMAKE_SOURCE_DIR}/recomp-ui/recomp_ui.cmake)
 recomp_target_launcher_ui(SuperMarioBros2Recomp CONSOLE nes)
 add_custom_command(TARGET SuperMarioBros2Recomp POST_BUILD
