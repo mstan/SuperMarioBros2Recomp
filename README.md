@@ -3,6 +3,18 @@
 Native recompilation of **Super Mario Bros. 2 (USA)**, the Doki Doki Panic-derived
 game. Supply your own USA PRG0 ROM (payload CRC32 `57AC67AF`). ROMs are not included.
 
+## Downloads
+
+Get Windows x64 ZIPs and the Linux x86_64 AppImage from
+[Releases](https://github.com/mstan/SuperMarioBros2Recomp/releases/latest).
+The standard packages start with stock play; enable **Widescreen (Experimental)**
+in the shared launcher’s **Mods** screen. The separate widescreen Windows ZIP
+starts at 16:9 with viewport enemy loading and room-edge camera placement.
+
+The Linux build targets Ubuntu 24.04 or a compatible newer distribution. Mark
+the AppImage executable with `chmod +x`, then run it. Without FUSE, use
+`--appimage-extract-and-run`. Keep it in a writable folder for portable settings.
+
 ## Experimental widescreen mod
 
 In **Mods**, enable **Super Mario Bros. 2 USA Widescreen (Experimental)**.
@@ -38,5 +50,13 @@ The pinned [SMB2 disassembly](https://github.com/Xkeeper0/smb2) documents the US
 addresses. On Windows, `python tools/gen_widescreen_symbols.py --rom smb2.nes`
 assembles and verifies its PRG/CHR payload against the ROM before refreshing
 `smb2_symbols.h`.
+
+For production packages, generate the C first and run `tools/make_release.ps1`
+on Windows (Python 3.11+) or `bash tools/build-linux.sh --version 1.0.0` on Linux.
+Linux prerequisites: CMake, Ninja, GCC/G++, Python 3.11+, `libsdl2-dev`,
+`libgl1-mesa-dev`, `curl`, `file`, and `patchelf`. Both scripts explicitly disable
+TCP tracing and diagnostic rings, stage the shared launcher and pristine Mods
+catalog, and exclude ROMs, saves, and local settings. Windows additionally ships
+a widescreen preset ZIP. Use a fresh output directory for each release.
 
 This repository uses the [PolyForm Noncommercial License 1.0.0](LICENSE).
