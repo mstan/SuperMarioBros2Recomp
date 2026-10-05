@@ -57,8 +57,12 @@ native capacity and behavior limits; full-game playtesting is ongoing.
 Experimental mod savestates have no cross-version compatibility promise.
 See WIDESCREEN.md for details. --widescreen off overrides saved mod settings.
 
+The cycle CPU is the default; the former backend remains a source-build option.
+Legacy binary save states cannot transfer to cycle builds. Use F8/F9 for cycle
+state save/load. These unpublished cycle preview archives are not a new release.
+
 Controls: arrows = D-pad, Z = A, X = B, Enter = Start, Backslash = Select.
-F1-F12 load slots; Shift+F1-F12 save. Alt+Enter toggles fullscreen.
+Escape = menu, F11 = fullscreen, F12 = screenshot, hold Tab = fast-forward.
 Gamepads and launcher-configurable bindings are supported.
 
 Linux: chmod +x the AppImage, then run it. Built and tested on Ubuntu 24.04
@@ -77,22 +81,30 @@ def digest(path):
 
 def stage(build, dest, platform, widescreen=False):
     cache = (build / 'CMakeCache.txt').read_text()
-    for flag in ('TRACE', 'STACK_TRACKING', 'POSTMORTEM_RINGS'):
-        assert f'NESRECOMP_ENABLE_{flag}:BOOL=OFF' in cache, f'{flag} must be OFF'
-    assert 'CMAKE_BUILD_TYPE:STRING=Release' in cache
-    assert 'RECOMP_UI_ENABLE_MODS:BOOL=ON' in cache
+    assert 'NESRECOMP_BACKEND:STRING=cycle' in cache, 'Package the cycle backend'
+    def cached_path(name, fallback):
+        match = re.search(r'^'+re.escape(name)+r':[^=]+=(.*)$',cache,re.MULTILINE)
+        return Path(match[1].strip()) if match and match[1].strip() else fallback
+    engine = cached_path('NESRECOMP_ROOT', ROOT/'nesrecomp')
+    ui = cached_path('NESRECOMP_RECOMP_UI', ROOT/'recomp-ui')
+    runtime = build/'Release' if (build/'Release'/f'{APP}.exe').is_file() else build
+    if runtime == build:
+        assert 'CMAKE_BUILD_TYPE:STRING=Release' in cache
     binary = APP + ('.exe' if platform == 'windows' else '')
-    sources = {'keybinds.ini': ROOT / 'recomp-ui/keybinds.ini',
+    sources = {'keybinds.ini': ui / 'keybinds.ini',
+               'CYCLE-MIGRATION.md': ROOT / 'CYCLE-MIGRATION.md',
                'WIDESCREEN.md': ROOT / 'WIDESCREEN.md'}
     if platform == 'windows':
-        sources[binary] = build / binary
+        sources[binary] = runtime / binary
         for dll in ('SDL2.dll', 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll'):
-            sources[dll] = build / dll
+            sources[dll] = runtime / dll
     else:
         # Preserve the ELF that linuxdeploy patched and stripped.
         assert (dest / binary).read_bytes()[:4] == b'\x7fELF'
-    sources.update({f'assets/{name}': build / 'assets' / name for name in ASSETS})
-    sources.update({name: ROOT / source for name, source in LICENSES.items()})
+    sources.update({f'assets/{name}': runtime / 'assets' / name for name in ASSETS})
+    for name, source in LICENSES.items():
+        path = engine/source[len('nesrecomp/'):] if source.startswith('nesrecomp/') else ui/source[len('recomp-ui/'):] if source.startswith('recomp-ui/') else ROOT/source
+        sources[name] = path
     sources[f'mods/{MANIFEST}'] = ROOT / 'mods/preloaded' / MANIFEST
     manifest = tomllib.loads(sources[f'mods/{MANIFEST}'].read_text())
     assert 'Experimental' in manifest['name']
@@ -139,7 +151,7 @@ def main():
         dest = args.out / f'stage-windows{suffix}'
         dest.mkdir(exist_ok=False)
         expected = stage(build, dest, 'windows', wide)
-        archive_path = args.out / f'{APP}{suffix}-windows-x64.zip'
+        archive_path = args.out / f'{APP}{suffix}-USA-NTSC-cycle-preview-windows-x64.zip'
         with zipfile.ZipFile(archive_path, 'x', zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
             for name in sorted(expected):
                 archive.write(dest / name, name)

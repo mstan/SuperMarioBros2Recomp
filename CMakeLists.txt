@@ -11,13 +11,36 @@ set(NESRECOMP_ROOT "${CMAKE_SOURCE_DIR}/nesrecomp" CACHE PATH "NESRecomp engine 
 # (git submodule update --init) to fetch them at the recorded commits.
 
 set(NESRECOMP_ENABLE_MODS ON CACHE BOOL "Enable SMB2 package mods" FORCE)
+set(NESRECOMP_BACKEND "cycle" CACHE STRING "CPU backend: cycle or legacy")
+set_property(CACHE NESRECOMP_BACKEND PROPERTY STRINGS cycle legacy)
+if(NESRECOMP_BACKEND STREQUAL "cycle")
+    set(NESRECOMP_ROM "" CACHE FILEPATH "Original SMB2 USA PRG0 ROM, not distributed")
+    set(NESRECOMP_HOST_COMPILER "" CACHE FILEPATH "Optional prebuilt NESRecomp compiler")
+    include("${NESRECOMP_ROOT}/runner/cyc/project.cmake")
+    nesrecomp_add_cycle_game(SuperMarioBros2Recomp
+        ROM "${NESRECOMP_ROM}" GAME_CONFIG "${CMAKE_CURRENT_SOURCE_DIR}/game-cycle.toml"
+        RECOMPILER "${NESRECOMP_HOST_COMPILER}" SEED_FILE "${CMAKE_CURRENT_SOURCE_DIR}/cyc_seeds.txt"
+        MODS GAME_ID "super-mario-bros-2-usa" PLAYERS 1 REGION NTSC
+        BOXART "${CMAKE_CURRENT_SOURCE_DIR}/boxart.tga"
+        HOST_EXTRAS cycle_extras.c cycle_bridge.c game_widescreen.c mods/widescreen_plugin.c
+            "${NESRECOMP_ROOT}/runner/cyc/cyc_presentation.c")
+    target_include_directories(SuperMarioBros2Recomp PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_compile_definitions(SuperMarioBros2Recomp PRIVATE SMB2_CYCLE NESRECOMP_CYCLE_PRESENTATION)
+    add_custom_command(TARGET SuperMarioBros2Recomp POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_CURRENT_SOURCE_DIR}/mods/preloaded" "$<TARGET_FILE_DIR:SuperMarioBros2Recomp>/mods")
+    return()
+elseif(NOT NESRECOMP_BACKEND STREQUAL "legacy")
+    message(FATAL_ERROR "NESRECOMP_BACKEND must be cycle or legacy")
+endif()
 include(${NESRECOMP_ROOT}/runner/runner.cmake)
 
 list(APPEND CMAKE_PREFIX_PATH "${NESRECOMP_ROOT}/runner/external/SDL2/cmake")
 find_package(SDL2 REQUIRED)
 
+set(SMB2_LEGACY_GENERATED_ROOT "${CMAKE_SOURCE_DIR}/generated" CACHE PATH "Explicit legacy generated sources")
 file(GLOB SMB2_GEN CONFIGURE_DEPENDS
-    "${CMAKE_SOURCE_DIR}/generated/super-mario-bros-2_full*.c"
+    "${SMB2_LEGACY_GENERATED_ROOT}/super-mario-bros-2_full*.c"
 )
 
 add_executable(SuperMarioBros2Recomp
@@ -26,7 +49,7 @@ add_executable(SuperMarioBros2Recomp
     game_widescreen.c
     mods/widescreen_plugin.c
     ${SMB2_GEN}
-    generated/super-mario-bros-2_dispatch.c
+    "${SMB2_LEGACY_GENERATED_ROOT}/super-mario-bros-2_dispatch.c"
 )
 
 target_compile_definitions(SuperMarioBros2Recomp PRIVATE
@@ -59,7 +82,8 @@ endif()
 
 # ---- Pre-boot GUI launcher (recomp-ui / Dear ImGui) ----
 # recomp-ui/ is the pinned shared launcher submodule.
-include(${CMAKE_SOURCE_DIR}/recomp-ui/recomp_ui.cmake)
+set(NESRECOMP_RECOMP_UI "${CMAKE_SOURCE_DIR}/recomp-ui" CACHE PATH "recomp-ui checkout")
+include("${NESRECOMP_RECOMP_UI}/recomp_ui.cmake")
 recomp_target_launcher_ui(SuperMarioBros2Recomp CONSOLE nes)
 add_custom_command(TARGET SuperMarioBros2Recomp POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory

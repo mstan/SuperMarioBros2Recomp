@@ -47,3 +47,7 @@ generated/
 
 build_ui/
 __pycache__/
+build-cycle/
+build-legacy/
+cycle-evidence/
+*.cycstate

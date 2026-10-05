@@ -1,0 +1,47 @@
+#include "cyc_host_extras.h"
+#include "cyc_tcp.h"
+#include "cycle_bridge.h"
+#include "game_widescreen.h"
+#include "cyc_ring.h"
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+static FILE *stats_file;
+static void close_stats(void) {if(stats_file)fclose(stats_file);stats_file=NULL;}
+static void power_on(void *ctx) {(void)ctx;smb2_cycle_init();game_widescreen_init();}
+static void frame_begin(void *ctx) {(void)ctx;smb2_cycle_sync();}
+static void frame_end(void *ctx) {(void)ctx;smb2_cycle_sync();int w,h;cyc_render_present(&w,&h);if(stats_file)game_widescreen_cycle_stats(stats_file,cyc_ring_frame);}
+static bool option(void *ctx,const char *key,const char *value) {
+    (void)ctx;
+    if(!strcmp(key,"--smb2-frame-stats")) {
+        stats_file=fopen(value,"w");if(!stats_file)return false;
+        fputs("frame,width,horizontal,subarea,terrain_samples,terrain_errors,residents,extra_spawns,resident_updates,mod_calls,mod_failures,latches\n",stats_file);
+        atexit(close_stats);return true;
+    }
+    if(!strcmp(key,"--widescreen")) {
+        NesAspectMode mode;if(strcmp(value,"off")&&(!nes_video_aspect_from_name(value,&mode)||mode==NES_ASPECT_STOCK))return false;
+    } else if(!strcmp(key,"--widescreen-hud")) {if(strcmp(value,"edges")&&strcmp(value,"center"))return false;}
+    else if(!strcmp(key,"--widescreen-enemies")) {if(strcmp(value,"viewport")&&strcmp(value,"native"))return false;}
+    else if(!strcmp(key,"--widescreen-camera")) {if(strcmp(value,"center")&&strcmp(value,"room-edges"))return false;}
+    else return false;
+    return game_widescreen_arg(key,value)!=0;
+}
+void debug_server_send_fmt(const char *format,...) {
+    char raw[2048];va_list args;va_start(args,format);vsnprintf(raw,sizeof raw,format,args);va_end(args);
+    int id=0;if(sscanf(raw,"{\"id\":%d",&id)!=1)return;char *fields=strchr(raw,',');char *end=strrchr(raw,'}');if(!fields||!end)return;
+    *end=0;cyc_tcp_ok(id,fields+1);
+}
+static void tcp_state(int id,const char *line) {(void)line;smb2_cycle_sync();int w,h;cyc_render_present(&w,&h);game_widescreen_debug("smb2_ws_state",id);}
+static void tcp_setup(void *ctx) {(void)ctx;cyc_tcp_register("smb2_ws_state","widescreen terrain, viewport and resident diagnostics",tcp_state);}
+const CycHostExtras *cyc_host_extras(void) {
+    static const CycHostOption options[]={
+        {"--widescreen",true,"fit|16:9|21:9|32:9|off"},
+        {"--widescreen-hud",true,"edges|center"},
+        {"--widescreen-enemies",true,"viewport|native"},
+        {"--widescreen-camera",true,"center|room-edges"}
+        ,{"--smb2-frame-stats",true,"FILE: terrain and isolated guest-call diagnostics"}
+    };
+    static const CycHostExtras extras={.power_on=power_on,.frame_begin=frame_begin,.frame_end=frame_end,
+        .options=options,.option_count=sizeof options/sizeof options[0],.option=option,.tcp_setup=tcp_setup};return &extras;
+}

@@ -43,20 +43,31 @@ Additional options: `--widescreen off`, `--widescreen-hud edges|center`, and
 ## Building
 
 Initialize the pinned dependencies with `git submodule update --init --recursive`,
-then use `setup.bat` or `setup.sh`. The generated game C is derived from the owner
-ROM and `game.toml`; do not edit it manually. Regenerate it whenever hooks change.
+then use `setup.bat` or `setup.sh`. Cycle CPU is now the source default:
+
+```sh
+cmake -S . -B build-cycle -DNESRECOMP_ROM="/path/to/Super Mario Bros. 2 (USA).nes"
+cmake --build build-cycle --config Release
+```
+
+CMake verifies the ROM and generates cycle C from `game-cycle.toml` and the
+interpreter seed file. Do not edit generated C. The former backend is available
+with `-DNESRECOMP_BACKEND=legacy` and its existing `game.toml`/generated sources.
+See [CYCLE-MIGRATION.md](CYCLE-MIGRATION.md) for validation and save-state changes.
 
 The pinned [SMB2 disassembly](https://github.com/Xkeeper0/smb2) documents the USA
 addresses. On Windows, `python tools/gen_widescreen_symbols.py --rom smb2.nes`
 assembles and verifies its PRG/CHR payload against the ROM before refreshing
 `smb2_symbols.h`.
 
-For production packages, generate the C first and run `tools/make_release.ps1`
-on Windows (Python 3.11+) or `bash tools/build-linux.sh --version 1.0.0` on Linux.
-Linux prerequisites: CMake, Ninja, GCC/G++, Python 3.11+, `libsdl2-dev`,
-`libgl1-mesa-dev`, `curl`, `file`, and `patchelf`. Both scripts explicitly disable
-TCP tracing and diagnostic rings, stage the shared launcher and pristine Mods
-catalog, and exclude ROMs, saves, and local settings. Windows additionally ships
-a widescreen preset ZIP. Use a fresh output directory for each release.
+Local unpublished cycle preview packages use `tools/make_release.ps1 -Rom
+"path/to/stock.nes"` on Windows (Python 3.11+), or
+`bash tools/build-linux.sh --rom "/path/to/stock.nes" --version 1.0.0` on Linux.
+The Windows script also supports `-SkipBuild` for a verified Release build.
+Packages stage the shared launcher and pristine Mods catalog and exclude ROMs,
+saves and local settings. Windows includes a separate authored widescreen preset.
+TCP diagnostics start only when requested with `--tcp`. Linux prerequisites are
+CMake, Ninja, GCC/G++, Python 3.11+, `libsdl2-dev`, `libgl1-mesa-dev`, `curl`,
+`file` and `patchelf`. Use a fresh output directory for each packaging run.
 
 This repository uses the [PolyForm Noncommercial License 1.0.0](LICENSE).

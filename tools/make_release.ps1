@@ -1,35 +1,56 @@
-# Production Windows ZIPs, following SMB USA's standard + widescreen packages.
-# Generate the game C from your USA ROM before running this script.
-param(
-    [string]$BuildDir = 'build/production-windows',
-    [string]$OutDir = 'release',
-    [string]$Python = 'python',
-    [switch]$SkipBuild
-)
-$ErrorActionPreference = 'Stop'
-$root = Split-Path -Parent $PSScriptRoot
-$vswhere = "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe"
-$vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-if (-not $vs) { throw 'Visual Studio C++ build tools are required' }
+# Create local standard/widescreen cycle preview ZIPs. No publishing.
+param([string]$Rom,[string]$BuildDir='build-cycle',[string]$OutDir='release/cycle-preview',[string]$Python,[switch]$SkipBuild)
+$ErrorActionPreference='Stop'
+$root=[IO.Path]::GetFullPath((Split-Path -Parent $PSScriptRoot))
+$build=[IO.Path]::GetFullPath((Join-Path $root $BuildDir))
+function Invoke-HiddenBuild([string]$Executable, [string[]]$ToolArguments) {
+    $quoted = foreach ($value in $ToolArguments) {
+        $escaped = [regex]::Replace($value, '(\\*)"', '$1$1\"')
+        $escaped = [regex]::Replace($escaped, '(\\+)$', '$1$1')
+        '"' + $escaped + '"'
+    }
+    $info = New-Object Diagnostics.ProcessStartInfo
+    $info.FileName = $Executable
+    $info.Arguments = $quoted -join ' '
+    $info.WorkingDirectory = $root
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true
+    $info.WindowStyle = [Diagnostics.ProcessWindowStyle]::Hidden
+    $info.RedirectStandardOutput = $true
+    $info.RedirectStandardError = $true
+    $process = New-Object Diagnostics.Process
+    $process.StartInfo = $info
+    try {
+        $null = $process.Start()
+        $stdout = $process.StandardOutput.ReadToEndAsync()
+        $stderr = $process.StandardError.ReadToEndAsync()
+        $process.WaitForExit()
+        Write-Output $stdout.GetAwaiter().GetResult()
+        Write-Output $stderr.GetAwaiter().GetResult()
+        if ($process.ExitCode -ne 0) { throw "$Executable failed ($($process.ExitCode))" }
+    } finally { $process.Dispose() }
+}
+
 if (-not $SkipBuild) {
-    Import-Module "$vs/Common7/Tools/Microsoft.VisualStudio.DevShell.dll"
-    Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64' | Out-Null
-    $env:PATH = (($env:PATH -split ';') | Where-Object { $_ -notmatch 'msys|mingw|devkitpro' }) -join ';'
-    $cmake = "$vs/Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe"
-    & $cmake -S $root -B (Join-Path $root $BuildDir) -G Ninja -DCMAKE_BUILD_TYPE=Release `
-        -DNESRECOMP_ENABLE_TRACE=OFF -DNESRECOMP_ENABLE_STACK_TRACKING=OFF -DNESRECOMP_ENABLE_POSTMORTEM_RINGS=OFF
-    if ($LASTEXITCODE -ne 0) { throw 'CMake configure failed' }
-    & $cmake --build (Join-Path $root $BuildDir) -j8
-    if ($LASTEXITCODE -ne 0) { throw 'Windows build failed' }
+    $cmake='C:\Program Files\CMake\bin\cmake.exe'
+    if (-not (Test-Path -LiteralPath $cmake)) { $cmake=(Get-Command cmake.exe -ErrorAction Stop).Source }
+    $toolArgs=@('-S',$root,'-B',$build,'-DNESRECOMP_BACKEND=cycle')
+    if ($Rom) { $toolArgs+="-DNESRECOMP_ROM=$((Resolve-Path -LiteralPath $Rom).Path)" }
+    Invoke-HiddenBuild $cmake $toolArgs
+    Invoke-HiddenBuild $cmake @('--build',$build,'--config','Release')
 }
-# Ship the app-local redistributable runtime, so a clean PC needs no VS install.
-$crt = Get-ChildItem -LiteralPath "$vs/VC/Redist/MSVC" -Directory |
-    Sort-Object Name -Descending | ForEach-Object { Join-Path $_.FullName 'x64/Microsoft.VC143.CRT' } |
-    Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
-if (-not $crt) { throw 'Missing x64 Visual C++ redistributable runtime' }
-foreach ($dll in 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
-    Copy-Item -LiteralPath (Join-Path $crt $dll) -Destination (Join-Path (Join-Path $root $BuildDir) $dll)
+$cache=Get-Content -LiteralPath (Join-Path $build 'CMakeCache.txt') -Raw
+if ($cache -notmatch '(?m)^NESRECOMP_BACKEND:STRING=cycle\r?$') { throw 'Refusing to package a legacy build.' }
+if (-not $Python) {
+    $match=[regex]::Match($cache,'(?m)^Python3_EXECUTABLE:[^=]+=(.*)\r?$')
+    $Python=if ($match.Success) { $match.Groups[1].Value.TrimEnd("`r") } else { (Get-Command python.exe -ErrorAction Stop).Source }
 }
-& $Python (Join-Path $PSScriptRoot 'package_release.py') --platform windows `
-    --build (Join-Path $root $BuildDir) --out (Join-Path $root $OutDir)
-if ($LASTEXITCODE -ne 0) { throw 'Release packaging failed' }
+$vswhere=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+$vs=(Invoke-HiddenBuild $vswhere @('-latest','-products','*','-requires','Microsoft.VisualStudio.Component.VC.Tools.x86.x64','-property','installationPath') | Out-String).Trim()
+if (-not $vs) { throw 'Visual Studio C++ redistributable runtime is required.' }
+$crt=Get-ChildItem -LiteralPath "$vs/VC/Redist/MSVC" -Directory | Sort-Object Name -Descending |
+    ForEach-Object { Join-Path $_.FullName 'x64/Microsoft.VC143.CRT' } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+if (-not $crt) { throw 'Missing x64 Visual C++ redistributable runtime.' }
+$bin=if (Test-Path -LiteralPath (Join-Path $build 'Release/SuperMarioBros2Recomp.exe')) { Join-Path $build 'Release' } else { $build }
+foreach ($dll in 'msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll') { Copy-Item -LiteralPath (Join-Path $crt $dll) -Destination $bin }
+Invoke-HiddenBuild $Python @((Join-Path $PSScriptRoot 'package_release.py'),'--platform','windows','--build',$build,'--out',(Join-Path $root $OutDir))

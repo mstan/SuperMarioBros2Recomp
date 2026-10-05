@@ -1,16 +1,18 @@
 #!/usr/bin/env bash
 # Production AppImage, following SMB USA's linuxdeploy/AppRun layout.
-# Requires generated/ from your verified USA ROM, cmake, ninja, gcc/g++,
+# Requires your verified USA ROM, cmake, ninja, gcc/g++,
 # libsdl2-dev, libgl1-mesa-dev, Python 3.11+, curl, file, and patchelf.
-# Usage: bash tools/build-linux.sh --version 1.0.0 [--build DIR] [--out DIR]
+# Usage: bash tools/build-linux.sh --rom /path/to/stock.nes --version 1.0.0 [--build DIR] [--out DIR]
 set -euo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 BUILD="$REPO/build/production-linux"
 OUT="$REPO/release"
 VERSION=""
 JOBS=8
+ROM=""
 while [ $# -gt 0 ]; do
     case "$1" in
+        --rom) ROM="$2"; shift 2;;
         --version) VERSION="$2"; shift 2;;
         --build) BUILD="$2"; shift 2;;
         --out) OUT="$2"; shift 2;;
@@ -19,13 +21,13 @@ while [ $# -gt 0 ]; do
     esac
 done
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Pass --version X.Y.Z' >&2; exit 2; }
+[ -f "$ROM" ] || { echo 'Pass --rom with your verified USA PRG0 ROM' >&2; exit 2; }
 APP=SuperMarioBros2Recomp
 SLUG=super-mario-bros-2-recomp
 # Override the bundled Windows SDL config, as in SMB USA.
 SDL_CONFIG="$(pkg-config --variable=libdir sdl2)/cmake/SDL2"
 cmake -S "$REPO" -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE=Release \
-    -DSDL2_DIR="$SDL_CONFIG" -DNESRECOMP_ENABLE_TRACE=OFF \
-    -DNESRECOMP_ENABLE_STACK_TRACKING=OFF -DNESRECOMP_ENABLE_POSTMORTEM_RINGS=OFF
+    -DSDL2_DIR="$SDL_CONFIG" -DNESRECOMP_BACKEND=cycle -DNESRECOMP_ROM="$ROM"
 cmake --build "$BUILD" --target "$APP" -j"$JOBS"
 
 TOOLS="$BUILD/appimage-tools"
@@ -95,14 +97,14 @@ if [ -w "$ROMDIR" ]; then
         done
     fi
 fi
-exec "$HERE/usr/bin/SuperMarioBros2Recomp" "$@"
+exec "$HERE/usr/bin/SuperMarioBros2Recomp" --mods-root "$ROMDIR/mods" "$@"
 SH
 chmod 0755 "$APPDIR/AppRun"
 if find "$APPDIR" -type f \( -iname '*.nes' -o -iname '*.sav' -o -iname '*.srm' \
     -o -name state.toml -o -name rom.cfg -o -name debug.ini \) | grep -q .; then
     echo 'Forbidden ROM or owner state in AppDir' >&2; exit 1
 fi
-IMAGE="$OUT/$APP-linux-$VERSION-x86_64.AppImage"
+IMAGE="$OUT/$APP-USA-NTSC-cycle-preview-linux-$VERSION-x86_64.AppImage"
 [ ! -e "$IMAGE" ] || { echo "Refusing to overwrite $IMAGE" >&2; exit 1; }
 ARCH=x86_64 "$TOOLS/appimagetool.AppImage" --appimage-extract-and-run "$APPDIR" "$IMAGE"
 chmod 0755 "$IMAGE"

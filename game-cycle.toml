@@ -1,0 +1,41 @@
+[game]
+name = "Super Mario Bros. 2 (USA)"
+output_prefix = "smb2_usa"
+console = "nes"
+cycle_accurate = true
+
+[[mod_function_hook]]
+id = "super-mario-bros-2.widescreen.spawn"
+addr = 0x8256
+length = 16
+crc32 = 0x03810C78
+
+[[mod_function_hook]]
+id = "super-mario-bros-2.widescreen.bounds"
+addr = 0x88E8
+length = 16
+crc32 = 0xE8EB6777
+
+[[mod_function_hook]]
+id = "super-mario-bros-2.widescreen.graphics"
+addr = 0x9B1B
+length = 16
+crc32 = 0x06891CA4
+
+[[mod_function_hook]]
+id = "super-mario-bros-2.widescreen.object-graphics"
+addr = 0x9BB3
+length = 16
+crc32 = 0xD8828A24
+
+[[mod_function_hook]]
+id = "super-mario-bros-2.widescreen.resident-contact"
+addr = 0xB7E5
+length = 16
+crc32 = 0x0A370792
+
+[[mod_function_hook]]
+id = "super-mario-bros-2.widescreen.nmi"
+addr = 0xEB8F
+length = 16
+crc32 = 0xABBCEECE
