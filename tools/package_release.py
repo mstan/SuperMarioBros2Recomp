@@ -1,5 +1,6 @@
 """Stage approved runtime files only; package clean standard/widescreen Windows ZIPs."""
 import argparse
+import tempfile
 import hashlib
 import re
 import shutil
@@ -148,18 +149,19 @@ def main():
     args.out.mkdir(parents=True, exist_ok=True)
     for wide in (False, True):
         suffix = '-widescreen' if wide else ''
-        dest = args.out / f'stage-windows{suffix}'
-        dest.mkdir(exist_ok=False)
-        expected = stage(build, dest, 'windows', wide)
-        archive_path = args.out / f'{APP}{suffix}-USA-NTSC-cycle-preview-windows-x64.zip'
-        with zipfile.ZipFile(archive_path, 'x', zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
-            for name in sorted(expected):
-                archive.write(dest / name, name)
-        with zipfile.ZipFile(archive_path) as archive:
-            assert set(archive.namelist()) == expected
-            assert len(archive.namelist()) == len(expected)
-            for name in expected:
-                assert hashlib.sha256(archive.read(name)).hexdigest() == digest(dest / name)
+        with tempfile.TemporaryDirectory(prefix=f'stage-windows{suffix}-', dir=args.out) as folder:
+            dest = Path(folder).resolve()
+            assert dest.is_relative_to(args.out.resolve()), 'Unsafe staging cleanup path'
+            expected = stage(build, dest, 'windows', wide)
+            archive_path = args.out / f'{APP}{suffix}-USA-NTSC-cycle-preview-windows-x64.zip'
+            with zipfile.ZipFile(archive_path, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
+                for name in sorted(expected):
+                    archive.write(dest / name, name)
+            with zipfile.ZipFile(archive_path) as archive:
+                assert set(archive.namelist()) == expected
+                assert len(archive.namelist()) == len(expected)
+                for name in expected:
+                    assert hashlib.sha256(archive.read(name)).hexdigest() == digest(dest / name)
         print(f'PASS {archive_path.name}: {len(expected)} approved files, SHA256 {digest(archive_path)}')
 
 
