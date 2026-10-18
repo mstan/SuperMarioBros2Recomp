@@ -16,6 +16,15 @@ set_property(CACHE NESRECOMP_BACKEND PROPERTY STRINGS cycle legacy)
 if(NESRECOMP_BACKEND STREQUAL "cycle")
     set(NESRECOMP_ROM "" CACHE FILEPATH "Original SMB2 USA PRG0 ROM, not distributed")
     set(NESRECOMP_HOST_COMPILER "" CACHE FILEPATH "Optional prebuilt NESRecomp compiler")
+    find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
+    execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_usa_rom.py"
+        --rom "${NESRECOMP_ROM}" --crc 57AC67AF --mapper 4 --title "Super Mario Bros. 2 USA"
+        RESULT_VARIABLE _usa_rom_result)
+    if(NOT _usa_rom_result EQUAL 0)
+        message(FATAL_ERROR "The North American ROM profile is required for this build")
+    endif()
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_usa_rom.py" "${NESRECOMP_ROM}")
     include("${NESRECOMP_ROOT}/runner/cyc/project.cmake")
     nesrecomp_add_cycle_game(SuperMarioBros2Recomp
         ROM "${NESRECOMP_ROM}" GAME_CONFIG "${CMAKE_CURRENT_SOURCE_DIR}/game-cycle.toml"
