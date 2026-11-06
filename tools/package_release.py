@@ -19,6 +19,7 @@ ASSETS = [f'fonts/{name}.ttf' for name in (
 )] + ['img/flags.png']
 LICENSES = {
     'LICENSE.txt': 'LICENSE',
+    'PERMISSIONS.md': 'PERMISSIONS.md',
     'licenses/nesrecomp.txt': 'nesrecomp/LICENSE',
     'licenses/recomp-ui.txt': 'recomp-ui/LICENSE',
     'licenses/SDL2.txt': 'nesrecomp/runner/external/SDL2/COPYING.txt',
