@@ -1,0 +1,113 @@
+"""Native rewind and recorded replay across a prepared independent room passage.
+
+The checkpoint must be a current four-player Hawkmouth cached-passage fixture.
+After loading it, this check uses only the game's native controls. It verifies
+complete game mod records as well as the recorder's original hardware hashes.
+All windows, profiles and recordings are hidden, muted and test-owned.
+"""
+import argparse,atexit,importlib.util,json,os,shutil,socket,struct,subprocess,time
+from pathlib import Path
+from smb2_coop_probe import mod_record
+
+root=Path(__file__).resolve().parents[1]
+ap=argparse.ArgumentParser(description=__doc__)
+for name in ('exe','rom','out','checkpoint'):ap.add_argument('--'+name,type=Path,required=True)
+args=ap.parse_args();exe=args.exe.resolve();out=args.out.resolve();checkpoint=args.checkpoint.resolve()
+out.mkdir(exist_ok=False,parents=True);shutil.copytree(exe.parent/'mods/packages',out/'mods/packages')
+(out/'config.ini').write_text('[Audio]\nEnabled=1\nVolume=0\n[Video]\nFullscreen=0\n')
+with socket.socket() as reserve:reserve.bind(('127.0.0.1',0));port=reserve.getsockname()[1]
+env={k:v for k,v in os.environ.items() if not k.startswith(('NES_NET_','NES_RB_','RNET_SIM_','RNET_RB_'))}
+env.update(NESRECOMP_NO_LAUNCHER='1',SDL_VIDEODRIVER='dummy',SDL_AUDIODRIVER='dummy',NESRECOMP_REPLAY_DIR=str(out/'diagnostics'),NESRECOMP_REPLAY_SEGMENT_FRAMES='40')
+log=(out/'run.log').open('w');no_window=getattr(subprocess,'CREATE_NO_WINDOW',0)
+p=subprocess.Popen([str(exe),str(args.rom.resolve()),'--coop-players','4','--tcp',str(port),'--hidden','--uncapped','--no-save','--config',str(out/'config.ini'),'--mods-root',str(out/'mods'),'--exit-after','24000'],cwd=out,env=env,stdout=log,stderr=subprocess.STDOUT,creationflags=no_window)
+print('test-owned history PID',p.pid,flush=True)
+while True:
+ if p.poll() is not None:raise RuntimeError((out/'run.log').read_text())
+ try:s=socket.create_connection(('127.0.0.1',port),timeout=.5);break
+ except (ConnectionRefusedError,socket.timeout):time.sleep(.01)
+s.settimeout(None);stream=s.makefile('rwb',buffering=0);seq=0;observed={}
+def cmd(command,**kw):
+ global seq
+ seq+=1;stream.write((json.dumps(dict(id=seq,cmd=command,**kw))+'\n').encode())
+ raw=stream.readline()
+ if not raw:raise RuntimeError('Owned history game closed TCP')
+ r=json.loads(raw);assert r.get('ok'),r;return r
+def close():
+ (out/'observed.json').write_text(json.dumps(observed,indent=2))
+ if p.poll() is None:
+  try:cmd('quit')
+  except (OSError,RuntimeError,ValueError,AssertionError) as e:print('Owned history game quit failed',p.pid,e,flush=True);return
+ p.wait();log.close()
+atexit.register(close)
+def state():return cmd('state')
+def world():
+ w=cmd('smb2_coop_world');assert not w['failures'],w;return w
+def advance(n):
+ target=state()['frame']+n
+ while state()['frame']<target:time.sleep(.001)
+def until(predicate):
+ while True:
+  value=predicate()
+  if value:return value
+  if p.poll() is not None:raise RuntimeError('Owned history game exited')
+  time.sleep(.001)
+
+cmd('menu',**{'open':True});cmd('load_state',path=str(checkpoint))
+base=state()['frame'];observed['loaded']=world()
+assert observed['loaded']['actors'][2]['area']==4 and observed['loaded']['actors'][1]['area']==5
+cmd('menu',**{'open':False});advance(100)
+observed['first_passage']=world();assert observed['first_passage']['actors'][2]['area']==5
+cmd('action',name='rewind',frames=4)
+until(lambda:state()['state_panel']=='rewind')
+opened=state();observed['rewind_open']=opened
+assert opened['rewind_enabled'] and opened['rewind_count']>8,opened
+for _ in range(opened['rewind_count']):
+ old=state()['rewind_frame']
+ if old<=base+12:break
+ cmd('key',name='Left',frames=1)
+ until(lambda:state()['rewind_frame']<old)
+else:raise AssertionError('Native rewind history did not retain the pre-passage scene')
+observed['rewind_selection']=state()
+assert base<=observed['rewind_selection']['rewind_frame']<=base+12
+cmd('key',name='Return',frames=1);until(lambda:state()['state_panel']=='closed')
+cmd('menu',**{'open':True})
+observed['rewound']=world();assert observed['rewound']['actors'][2]['area']==4,observed['rewound']
+cmd('save_state',path=str(out/'rewound.cycstate'))
+cmd('menu',**{'open':False});advance(100);cmd('menu',**{'open':True})
+observed['resumed']=world();a=observed['resumed']['actors']
+assert a[1]['area']==a[2]['area']==5 and a[1]['room']==a[2]['room'] and a[0]['area']==0 and a[3]['fallen'],observed['resumed']
+cmd('save_state',path=str(out/'resumed.cycstate'))
+cmd('screenshot',layer='picture',path=str(out/'resumed.png'))
+close();atexit.unregister(close)
+
+# Replay the actual recorded segments, including the load and rewind splits.
+tool=root/'nesrecomp/tools/cyc/replay_diagnostic.py'
+with (out/'replay.log').open('w') as f:
+ result=subprocess.run([os.sys.executable,str(tool),str(out/'diagnostics'),'--exe',str(exe),'--rom',str(args.rom.resolve()),'--work-dir',str(out/'playback')],cwd=root,stdout=f,stderr=subprocess.STDOUT,env=env,creationflags=no_window)
+assert result.returncode==0,(out/'replay.log').read_text()
+spec=importlib.util.spec_from_file_location('diagnostic_replay',tool);rd=importlib.util.module_from_spec(spec);spec.loader.exec_module(rd)
+segments=[rd.Segment(x) for x in rd.find_segments(out/'diagnostics')]
+assert any(x.header['WHY']=='save state loaded' for x in segments)
+work=out/'playback'
+host_args=argparse.Namespace(exe=exe,rom=args.rom.resolve(),host_arg=[])
+checked=0
+for i,seg in enumerate(segments):
+ if i+1<len(segments) and segments[i+1].first_frame==seg.last_frame+1 and segments[i+1].header['WHY']!='save state loaded':
+  reference=segments[i+1].state_path
+ elif i==len(segments)-1:reference=out/'resumed.cycstate'
+ else:continue
+ end=struct.unpack_from('<I',reference.read_bytes(),28)[0]
+ assert end==seg.last_frame+1,(end,seg.last_frame)
+ name=f'complete-{seg.number:06d}.cycstate'
+ command=rd.host_command(seg,host_args,work,end,['--input',f'segment-{seg.number:06d}.input','--save-state',f'{end-1}:{name}'])
+ code,log_path=rd.run_host(command,work,f'complete-{seg.number:06d}.log')
+ assert code==0,log_path.read_text()
+ actual=(work/name).read_bytes();expected=reference.read_bytes()
+ for record in (b'super-mario-bros-2.coop.state',b'super-mario-bros-2.coop.world'):
+  assert mod_record(actual,record)[1]==mod_record(expected,record)[1],(seg.number,record)
+ checked+=1
+assert checked>=2,checked
+observed['complete_replay_checkpoints']=checked
+(out/'observed.json').write_text(json.dumps(observed,indent=2))
+(out/'passed.json').write_text(json.dumps({'passed':True,'rewind_from':opened['frame'],'rewind_to':observed['rewind_selection']['rewind_frame'],'segments':len(segments),'replayed_frames':sum(s.completed for s in segments),'complete_world_checkpoints':checked},indent=2))
+print('PASS native rewind across independent passage and exact recorded hardware/full-world replay',flush=True)
