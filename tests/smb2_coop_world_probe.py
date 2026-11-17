@@ -16,10 +16,12 @@ parser.add_argument('--exe',type=Path,required=True)
 parser.add_argument('--rom',type=Path,required=True)
 parser.add_argument('--out',type=Path,required=True)
 parser.add_argument('--rooms',action='store_true')
+parser.add_argument('--four-rooms',action='store_true',help='Keep four distinct authored areas live and qualify their shared simulation and independent pictures')
 parser.add_argument('--pickup',action='store_true',help='Pull original grass in P2 room before P1 arrives; implies --rooms')
 parser.add_argument('--transfer',action='store_true',help='Carry one native grass object through three doors into cached and new rooms')
 parser.add_argument('--doors',action='store_true',help='Overlap two native door animations without erasing or borrowing another entrant')
 parser.add_argument('--progress',type=int,choices=(1,2,3,4),help='Force boss/prerequisite setup, then use native hawkmouth, bonus and next-stage handlers')
+parser.add_argument('--finale',type=int,choices=(2,3,4),help='Force Wart health to zero in 7-2, then use the native death, final door and ending sequence from this seat')
 parser.add_argument('--warp',type=int,choices=(1,2,3,4),help='Force native warp-jar entry and verify the original team warp flow')
 parser.add_argument('--race',action='store_true',help='Complete a native warp and hawkmouth on the same step; use --progress 2 or 4')
 parser.add_argument('--deaths',action='store_true',help='Force native dying states and check individual waiting and one-life team retry')
@@ -58,9 +60,11 @@ finisher_prefix='' if args.progress==1 else f'{args.progress}:'
 pickup_mode=args.pickup or args.transfer
 rooms_mode=args.rooms or pickup_mode or args.pool or args.doors
 assert not (rooms_mode and deaths_mode),'Use separate room and death scenarios'
+assert not(args.four_rooms and (rooms_mode or deaths_mode or args.progress or args.finale or args.warp or args.subspace or args.jar or args.teammates)),'Use a separate four-room scenario'
 assert not (args.pool and pickup_mode),'Use separate pickup and pool scenarios'
 assert not(args.doors and (args.pool or pickup_mode)),'Use separate door, pickup and pool scenarios'
 assert not(args.progress and (rooms_mode or deaths_mode)),'Use a separate campaign scenario'
+assert not(args.finale and (args.progress or rooms_mode or deaths_mode or args.warp or args.subspace or args.jar or args.teammates)),'Use a separate finale scenario'
 assert not(args.warp and (args.progress or rooms_mode or deaths_mode)),'Use a separate warp scenario'
 assert not(args.race and args.progress not in (2,4)),'The race uses --progress 2 or 4'
 assert not(args.subspace_peer and args.subspace!=2),'The Subspace peer case uses --subspace 2'
@@ -121,6 +125,10 @@ if args.teammates:
             f.write(f'1670 {prefix}UP\n1678 {prefix}-\n1820 {prefix}RIGHT\n1840 {prefix}-\n1870 {prefix}B\n1878 {prefix}-\n' if args.teammate_door else f'1670 {prefix}B\n1678 {prefix}-\n')
 if args.friendly_bomb:
     with timeline.open('a') as f:f.write('2370 B\n2378 -\n'+('' if args.held_bomb else '2470 B\n2478 -\n'))
+if args.finale:
+    with timeline.open('a') as f:f.write(f'1960 {args.finale}:UP\n1968 {args.finale}:-\n')
+if args.four_rooms:
+    with timeline.open('a') as f:f.write('1450 RIGHT\n1468 -\n1450 2:LEFT\n1468 2:-\n1450 3:A\n1468 3:-\n1450 4:RIGHT\n1468 4:-\n')
 timeline.write_text(''.join(sorted(timeline.read_text().splitlines(keepends=True),key=lambda line:int(line.split()[0]))))
 (out/'config.ini').write_text('[Audio]\nEnabled=1\nVolume=0\n[Video]\nFullscreen=0\n')
 with socket.socket() as reserve:
@@ -128,7 +136,7 @@ with socket.socket() as reserve:
     port=reserve.getsockname()[1]
 log=(out/'run.log').open('w')
 p=subprocess.Popen([str(exe),str(rom),'--coop-players','4','--hidden','--no-save','--mods-root',str(mods),
-    '--config',str(out/'config.ini'),'--window-input',str(timeline),'--exit-after','5000' if args.subspace_retry else '3100' if args.friendly_bomb else '2100' if args.teammate_door else '1900' if args.teammates else '2400' if args.jar else '2800' if args.subspace else '4100' if args.game_over=='new' else '3300' if args.game_over else str(3600+progress_delay) if args.progress else '3000' if args.warp else '2800' if args.transfer else '2600' if args.pool else '2400' if deaths_mode or args.doors else '2200' if pickup_mode else '1900' if rooms_mode else '1500',
+    '--config',str(out/'config.ini'),'--window-input',str(timeline),'--exit-after','14000' if args.finale else '1800' if args.four_rooms else '5000' if args.subspace_retry else '3100' if args.friendly_bomb else '2100' if args.teammate_door else '1900' if args.teammates else '2400' if args.jar else '2800' if args.subspace else '4100' if args.game_over=='new' else '3300' if args.game_over else str(3600+progress_delay) if args.progress else '3000' if args.warp else '2800' if args.transfer else '2600' if args.pool else '2400' if deaths_mode or args.doors else '2200' if pickup_mode else '1900' if rooms_mode else '1500',
     '--uncapped','--tcp',str(port)]+(['--interp-only'] if args.interp_only else [])+
     (['--widescreen',args.widescreen] if args.widescreen else []),cwd=out,stdout=log,stderr=subprocess.STDOUT,
     creationflags=subprocess.CREATE_NO_WINDOW if os.name=='nt' else 0,
@@ -184,6 +192,12 @@ last_protected=0
 while p.poll() is None:
     state=request('state')
     frame=state['frame']
+    if args.finale and frame>=700 and 'final_stage' not in observed:
+        observed['final_stage']=request('smb2_coop_world')
+        assert not observed['final_stage']['started']
+        request('write_ram',addr=0x4e7,val=19)
+        request('write_ram',addr=0x531,val=19)
+        request('write_ram',addr=0x635,val=6)
     if args.key and frame>=1650:
         assert request('read_ram',addr=0x4fb,len=2)['hex']=='0000','Key/Phanto processing must not alter mushroom-consumption flags'
     if args.teammates or args.carried_subspace:
@@ -229,7 +243,7 @@ while p.poll() is None:
             warp_fallen=2 if args.warp!=2 else 3
             prior=observed['jump']['actors'][warp_fallen-1]
             request('smb2_coop_actor',player=warp_fallen,y=prior['y']+512,state=7)
-        if not rooms_mode and not deaths_mode and not args.progress and not args.warp and not args.subspace and not args.jar and not args.teammates: break
+        if not rooms_mode and not deaths_mode and not args.progress and not args.warp and not args.subspace and not args.jar and not args.teammates and not args.finale and not args.four_rooms: break
         if deaths_mode:
             observed['lives_before']=int(request('read_ram',addr=0x4ed,len=1)['hex'],16)
             request('smb2_coop_actor',player=args.first_fallen,y=observed['jump']['actors'][args.first_fallen-1]['y']+512,state=7)
@@ -242,6 +256,65 @@ while p.poll() is None:
             dx=(offset%16)*16;dy=(offset//240)*240+((offset%240)//16)*16-16
             observed['door_position']=[dx,dy]
             request('smb2_coop_actor',player=2,x=dx,y=dy,invulnerability=255)
+    if args.four_rooms:
+        if frame>=1420 and 'four_room_setup' not in observed:
+            for seat in range(2,5):request('smb2_coop_actor',player=seat,area=seat-1,x=120,y=80)
+            observed['four_room_setup']=request('smb2_coop_world')
+            assert len({a['room'] for a in observed['four_room_setup']['actors']})==4,observed['four_room_setup']
+            observed['four_room_objects_before']=[request('smb2_coop_objects',room=a['room']) for a in observed['four_room_setup']['actors']]
+            request('save_state',path=str(out/'four-rooms-pending.cycstate'))
+        if frame>=1600 and 'four_room_result' not in observed:
+            w=request('smb2_coop_world');observed['four_room_result']=w
+            assert not w['failures'] and len({a['room'] for a in w['actors']})==4,w
+            assert [a['area'] for a in w['actors']]==[0,1,2,3],w
+            later=[request('smb2_coop_objects',room=a['room']) for a in w['actors']]
+            observed['four_room_objects_after']=later
+            steps=w['steps']-observed['four_room_setup']['steps']
+            for before,after in zip(observed['four_room_objects_before'],later):
+                old={o['slot']:o for o in before['objects']}
+                authored=[o['source'] for o in after['objects'] if o['source']<128]
+                assert len(authored)==len(set(authored)),after
+                for o in after['objects']:
+                    if o['slot'] in old and o['source']==old[o['slot']]['source']:
+                        assert 0<=o['updates']-old[o['slot']]['updates']<=steps+1,(old[o['slot']],o,steps)
+            request('screenshot',layer='picture',path=str(out/'four-rooms.png'))
+            request('save_state',path=str(out/'four-rooms-running.cycstate'))
+            break
+    if args.finale:
+        if frame>=1420 and 'wart_room' not in observed:
+            request('smb2_coop_actor',player=args.finale,area=5,x=640,y=128,invulnerability=255)
+            dead=4 if args.finale==2 else 2
+            request('smb2_coop_actor',player=dead,y=900,state=7)
+            observed['wart_room']=request('smb2_coop_world')
+            boss_room=observed['wart_room']['actors'][args.finale-1]['room']
+        if frame>=1450 and 'wart_damage' not in observed:
+            objects=request('smb2_coop_objects',room=boss_room)['objects']
+            observed['wart_damage']=objects
+            wart=next(o for o in objects if o['type']==0x2c and o['state']==1)
+            request('smb2_coop_object',room=boss_room,slot=wart['slot'],health=0)
+            request('save_state',path=str(out/'wart-defeat-pending.cycstate'))
+        if frame>=1900 and 'final_door' not in observed:
+            terrain=bytes.fromhex(request('smb2_coop_room',room=boss_room,addr=0x6000,len=2400)['hex'])
+            observed['final_door']={'objects':request('smb2_coop_objects',room=boss_room),'tiles':[i for i,t in enumerate(terrain) if t==0x56]}
+            door=observed['final_door']['tiles'][0]
+            request('smb2_coop_actor',player=args.finale,x=(door//240)*256+(door%16)*16,y=((door%240)//16)*16-16)
+            request('save_state',path=str(out/'final-door-pending.cycstate'))
+        if frame>=2100 and 'ending' not in observed:
+            observed['ending']=request('smb2_coop_world')
+            assert observed['ending']['progressing'] and observed['ending']['finisher']==args.finale,observed['ending']
+            request('screenshot',layer='picture',path=str(out/'ending-subcons.png'))
+        if frame>=2100:
+            milestone=int(request('read_ram',addr=0x6f3,len=1)['hex'],16)
+            if milestone>=2 and 'sleeping' not in observed:
+                observed['sleeping']={'frame':frame,'milestone':milestone}
+                request('screenshot',layer='picture',path=str(out/'ending-sleeping.png'))
+        if frame>=13500:
+            observed['ending_complete']=request('smb2_coop_world')
+            assert 'sleeping' in observed and not observed['ending_complete']['failures'],observed
+            observed['cast_sequence']=int(request('read_ram',addr=0x29,len=1)['hex'],16)
+            assert observed['cast_sequence']==10,observed['cast_sequence']
+            request('screenshot',layer='picture',path=str(out/'ending-final.png'))
+            break
     if args.teammates:
         carrier=args.teammates;victim=2 if carrier==1 else 1
         if frame>=1420 and 'teammate_setup' not in observed:
@@ -929,14 +1002,18 @@ while p.poll() is None:
         observed['overlap']=request('smb2_coop_objects',room=shared)
         request('save_state',path=str(out/'pool.cycstate'))
         break
-if rooms_mode or deaths_mode or args.progress or args.warp or args.subspace or args.jar or args.teammates:
+if rooms_mode or deaths_mode or args.progress or args.warp or args.subspace or args.jar or args.teammates or args.finale or args.four_rooms:
     request('menu',**{'open':True})
     before_restore=request('smb2_coop_world')
+    if args.finale:observed['ending_memory_before']=request('read_ram',addr=0x6f3,len=1)['hex']
     request('save_state',path=str(out/'rooms-paused.cycstate'))
-    request('smb2_coop_actor',player=2,x=400)
-    assert request('smb2_coop_world')['actors'][1]['x']==400
+    if args.finale:request('write_ram',addr=0x6f3,val=int(observed['ending_memory_before'],16)^255)
+    else:
+        request('smb2_coop_actor',player=2,x=400)
+        assert request('smb2_coop_world')['actors'][1]['x']==400
     request('load_state',path=str(out/'rooms-paused.cycstate'))
     restored=request('smb2_coop_world')
+    if args.finale:assert request('read_ram',addr=0x6f3,len=1)['hex']==observed['ending_memory_before']
     assert {k:v for k,v in restored.items() if k!='id'}=={k:v for k,v in before_restore.items() if k!='id'}
     request('save_state',path=str(out/'rooms-restored.cycstate'))
     original_record=mod_record((out/'rooms-paused.cycstate').read_bytes(),b'super-mario-bros-2.coop.world')[1]
@@ -966,6 +1043,12 @@ if args.jar:
 if args.key:
     assert 'shared_unlock' in observed,'Another player must use the opened door without a key'
     print('PASS: native key pickup/throw/handoff, original Phanto follows actual holder, cached jar stays consumed, and native unlock consumes one key for all players',flush=True)
+if args.finale:
+    assert 'ending_complete' in observed,'Native finale must reach its ending scenes'
+    print('PASS: forced Wart health depletion runs native death/final door and shared ending through the sleeping sequence',flush=True)
+if args.four_rooms:
+    assert 'four_room_result' in observed,'All four authored rooms must stay live'
+    print('PASS: four distinct live authored areas, shared actors updated once per step, independent composed pictures and complete paused save/load',flush=True)
 if args.subspace:
     assert observed['subspace_return']['actors'][args.subspace-1]['return_room']==0
     print('PASS: carried teammate follows the native Subspace door, releases, and retains its independent timed return' if args.carried_subspace else 'PASS: native potion/door Subspace entry and timed independent return; mushroom handler upgrades/heals living and fallen teammates',flush=True)
