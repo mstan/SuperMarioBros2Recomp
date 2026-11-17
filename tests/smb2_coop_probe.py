@@ -29,6 +29,7 @@ def main():
     ap.add_argument('--rom', type=Path, required=True)
     ap.add_argument('--out', type=Path, required=True)
     ap.add_argument('--continue-from',type=Path,help='Compare native/interpreter continuation of a current-build co-op world checkpoint')
+    ap.add_argument('--continue-input',type=Path,help='Recorded absolute-frame inputs to execute after restoring the checkpoint')
     ap.add_argument('--widescreen',choices=('fit','16:9','21:9','32:9'),help='Match the checkpoint presentation setting')
     ap.add_argument('--expect-finisher',type=int,choices=(1,2,3,4),help='Require this bonus owner after checkpoint continuation')
     ap.add_argument('--expect-level',type=int,help='Require this running level after checkpoint continuation')
@@ -39,6 +40,8 @@ def main():
     out.mkdir(parents=True, exist_ok=False)
     baseline_mods=out/'baseline-mods'
     shutil.copytree(exe.parent/'mods'/'packages',baseline_mods/'packages')
+    config=out/'config.ini'
+    config.write_text('[Audio]\nEnabled=1\nVolume=0\n[Video]\nFullscreen=0\n')
     timeline = out/'selection.input'
     timeline.write_text('0 -\n180 START\n182 -\n300 A\n302 -\n'
                         '380 2:A\n382 -\n460 3:A\n462 -\n540 4:A\n542 -\n')
@@ -47,9 +50,10 @@ def main():
         if '--mods-root' not in extra:extra=['--mods-root',baseline_mods,*extra]
         if args.widescreen:extra=['--widescreen',args.widescreen,*extra]
         with (out/f'{name}.log').open('w') as log:
-            result = subprocess.run([str(exe), str(rom), '--no-save', *map(str, extra)],
+            result = subprocess.run([str(exe), str(rom), '--no-save', '--config',str(config), *map(str, extra)],
                                     cwd=out, stdout=log, stderr=subprocess.STDOUT,
-                                    env={**os.environ, 'SDL_AUDIODRIVER':'dummy', 'SDL_VIDEODRIVER':'dummy'},
+                                    env={**os.environ,'NESRECOMP_NO_LAUNCHER':'1','NESRECOMP_REPLAY_DIR':str(out/'diagnostics'),
+                                         'SDL_AUDIODRIVER':'dummy', 'SDL_VIDEODRIVER':'dummy'},
                                     creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0)
         assert (result.returncode == 0) == success, (name, result.returncode)
 
@@ -64,6 +68,7 @@ def main():
             run(backend,['--coop-players',count,'--frames',end,'--load-state',checkpoint,
                          '--hash-out',out/f'{backend}.hash','--screenshot',out/f'{backend}.png',
                          '--save-state',f'{end-1}:{out/backend}.cycstate']+
+                         (['--input',args.continue_input.resolve()] if args.continue_input else [])+
                          (['--interp-only'] if backend=='interpreter' else []))
         assert (out/'native.hash').read_bytes()==(out/'interpreter.hash').read_bytes()
         assert (out/'native.png').read_bytes()==(out/'interpreter.png').read_bytes()

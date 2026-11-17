@@ -48,6 +48,8 @@ def main():
     wanted.update(('UpdateJoypads_Loop','StartGame','LevelAreaStartIndexes'))
     wanted.update(('LevelDataPointersLo','LevelDataPointersHi'))
     wanted.add('ResetAreaAndProcessGameMode')
+    wanted.add('DamagePlayer')
+    wanted.add('DoorAnimation_Unlocked')
     wanted.update(('GenerateSubspaceArea','CopyJarDataToMemory','CopyEnemyDataToMemory',
                    'ClearSubAreaTileLayout','UseSubareaScreenBoundaries','RestorePlayerPosition',
                    'HorizontalLevel_CheckSubArea'))

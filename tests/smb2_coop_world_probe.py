@@ -33,6 +33,10 @@ parser.add_argument('--subspace-peer',choices=('separate','overlap'),help='P3 vi
 parser.add_argument('--jar',type=int,choices=(1,2,3,4),help='Enter an authored pointer jar and use the native above-top return')
 parser.add_argument('--jar-generic',action='store_true',help='Use the authored one-screen regular jar instead of a pointer jar')
 parser.add_argument('--jar-peer',action='store_true',help='A second player shares the jar, returns later, then checks cached re-entry; use --jar 1 or 2')
+parser.add_argument('--teammates',type=int,choices=(1,2,3,4),help='Stand on, lift, carry and throw another real character using native B input')
+parser.add_argument('--teammate-door',action='store_true',help='Carry the teammate through an original door before throwing; use --teammates')
+parser.add_argument('--teammate-death',choices=('carrier','passenger'),help='Force one native dying state while carrying, then check release and individual waiting')
+parser.add_argument('--carried-subspace',action='store_true',help='Carry P3 into Subspace, release, and verify both native timed returns; use --subspace 2')
 args=parser.parse_args()
 jar_prefix='' if args.jar==1 else f'{args.jar}:'
 jar_peer=2 if args.jar==1 else 3
@@ -53,6 +57,9 @@ assert not(args.warp and (args.progress or rooms_mode or deaths_mode)),'Use a se
 assert not(args.race and args.progress not in (2,4)),'The race uses --progress 2 or 4'
 assert not(args.subspace_peer and args.subspace!=2),'The Subspace peer case uses --subspace 2'
 assert not(args.jar_peer and args.jar not in (1,2)),'The jar peer case uses --jar 1 or 2'
+assert not(args.teammate_door and not args.teammates),'The carried-door case uses --teammates'
+assert not(args.teammate_death and (not args.teammates or args.teammate_door)),'The carried death case uses --teammates without a door'
+assert not(args.carried_subspace and (args.subspace!=2 or args.subspace_peer)),'The carried Subspace case uses --subspace 2 alone'
 out=args.out.resolve()
 out.mkdir(parents=True,exist_ok=False)
 exe=args.exe.resolve()
@@ -75,8 +82,9 @@ timeline.write_text('0 -\n180 START\n182 -\n300 A\n302 -\n380 2:A\n382 2:-\n460 
 if args.subspace:
     with timeline.open('a') as f:
         if args.subspace==1:f.write('1420 UP\n1428 -\n')
-        for frame,button in ((1470,'B'),(1570,'B'),(1840,'UP')):
+        for frame,button in ((1470,'B'),(1570,'B'),(1940 if args.carried_subspace else 1840,'UP')):
             f.write(f'{frame+subspace_delay} {subspace_prefix}{button}\n{frame+subspace_delay+8} {subspace_prefix}-\n')
+        if args.carried_subspace:f.write('1840 2:B\n1848 2:-\n2090 2:B\n2098 2:-\n')
         if args.subspace_peer:
             for frame,button in ((1520,'B'),(1620 if args.subspace_peer=='separate' else 1790,'B'),(1890 if args.subspace_peer=='separate' else 2060,'UP')):
                 f.write(f'{frame} 3:{button}\n{frame+8} 3:-\n')
@@ -84,6 +92,12 @@ if args.jar:
     with timeline.open('a') as f:
         f.write(f'1470 {jar_prefix}DOWN\n1480 {jar_prefix}-\n')
         if args.jar_peer:f.write(f'1530 {jar_peer}:DOWN\n1540 {jar_peer}:-\n1930 {jar_prefix}DOWN\n1940 {jar_prefix}-\n')
+if args.teammates:
+    prefix='' if args.teammates==1 else f'{args.teammates}:'
+    with timeline.open('a') as f:
+        f.write(f'1510 {prefix}B\n1518 {prefix}-\n1590 {prefix}RIGHT\n1620 {prefix}-\n')
+        if not args.teammate_death:
+            f.write(f'1670 {prefix}UP\n1678 {prefix}-\n1820 {prefix}RIGHT\n1840 {prefix}-\n1870 {prefix}B\n1878 {prefix}-\n' if args.teammate_door else f'1670 {prefix}B\n1678 {prefix}-\n')
 timeline.write_text(''.join(sorted(timeline.read_text().splitlines(keepends=True),key=lambda line:int(line.split()[0]))))
 (out/'config.ini').write_text('[Audio]\nEnabled=1\nVolume=0\n[Video]\nFullscreen=0\n')
 with socket.socket() as reserve:
@@ -91,7 +105,7 @@ with socket.socket() as reserve:
     port=reserve.getsockname()[1]
 log=(out/'run.log').open('w')
 p=subprocess.Popen([str(exe),str(rom),'--coop-players','4','--hidden','--no-save','--mods-root',str(mods),
-    '--config',str(out/'config.ini'),'--window-input',str(timeline),'--exit-after','2400' if args.jar else '2800' if args.subspace else '4100' if args.game_over=='new' else '3300' if args.game_over else str(3600+progress_delay) if args.progress else '3000' if args.warp else '2800' if args.transfer else '2600' if args.pool else '2400' if deaths_mode or args.doors else '2200' if pickup_mode else '1900' if rooms_mode else '1500',
+    '--config',str(out/'config.ini'),'--window-input',str(timeline),'--exit-after','2100' if args.teammate_door else '1900' if args.teammates else '2400' if args.jar else '2800' if args.subspace else '4100' if args.game_over=='new' else '3300' if args.game_over else str(3600+progress_delay) if args.progress else '3000' if args.warp else '2800' if args.transfer else '2600' if args.pool else '2400' if deaths_mode or args.doors else '2200' if pickup_mode else '1900' if rooms_mode else '1500',
     '--uncapped','--tcp',str(port)]+(['--interp-only'] if args.interp_only else [])+
     (['--widescreen',args.widescreen] if args.widescreen else []),cwd=out,stdout=log,stderr=subprocess.STDOUT,
     creationflags=subprocess.CREATE_NO_WINDOW if os.name=='nt' else 0,
@@ -104,6 +118,7 @@ while True:
         sock=socket.create_connection(('127.0.0.1',port),timeout=5)
         break
     except ConnectionRefusedError: time.sleep(.02)
+sock.settimeout(None)  # Observation waits cannot terminate a healthy finite workload.
 stream=sock.makefile('rwb',buffering=0)
 seq=0
 
@@ -146,6 +161,12 @@ last_protected=0
 while p.poll() is None:
     state=request('state')
     frame=state['frame']
+    if args.teammates or args.carried_subspace:
+        linked=request('smb2_coop_world')
+        assert linked['failures']==0,linked
+        for link in linked['links']:
+            if link['held_by']:
+                assert linked['actors'][link['seat']-1]['room']==linked['actors'][link['held_by']-1]['room'],linked
     if args.jar and frame>=700 and 'jar_stage' not in observed:
         observed['jar_stage']=request('smb2_coop_world')
         assert not observed['jar_stage']['started']
@@ -158,7 +179,7 @@ while p.poll() is None:
         if args.game_over:request('write_ram',addr=0x4ed,val=1)
     # These are movement/room/pool checks, not ordinary combat qualification.
     # Activation now includes enemies that the old single camera never loaded.
-    if frame>=900 and frame-last_protected>=80:
+    if frame>=900 and frame-last_protected>=80 and not(args.teammates and frame>=1640):
         if request('smb2_coop_world')['ready']:
             for seat in range(1,5):request('smb2_coop_actor',player=seat,invulnerability=255)
         last_protected=frame
@@ -183,7 +204,7 @@ while p.poll() is None:
             warp_fallen=2 if args.warp!=2 else 3
             prior=observed['jump']['actors'][warp_fallen-1]
             request('smb2_coop_actor',player=warp_fallen,y=prior['y']+512,state=7)
-        if not rooms_mode and not deaths_mode and not args.progress and not args.warp and not args.subspace and not args.jar: break
+        if not rooms_mode and not deaths_mode and not args.progress and not args.warp and not args.subspace and not args.jar and not args.teammates: break
         if deaths_mode:
             observed['lives_before']=int(request('read_ram',addr=0x4ed,len=1)['hex'],16)
             request('smb2_coop_actor',player=args.first_fallen,y=observed['jump']['actors'][args.first_fallen-1]['y']+512,state=7)
@@ -196,6 +217,67 @@ while p.poll() is None:
             dx=(offset%16)*16;dy=(offset//240)*240+((offset%240)//16)*16-16
             observed['door_position']=[dx,dy]
             request('smb2_coop_actor',player=2,x=dx,y=dy,invulnerability=255)
+    if args.teammates:
+        carrier=args.teammates;victim=2 if carrier==1 else 1
+        if frame>=1420 and 'teammate_setup' not in observed:
+            observed['teammate_setup']=request('smb2_coop_world')
+            for seat in range(1,5):
+                request('smb2_coop_actor',player=seat,x=144 if seat in (carrier,victim) else 32 if seat==3 else 224,
+                        y=384 if seat==carrier else 448,state=0)
+        if frame>=1490 and 'standing' not in observed:
+            observed['standing']=request('smb2_coop_world')
+            assert observed['standing']['links'][carrier-1]['standing_on']==victim,observed['standing']
+            assert observed['standing']['actors'][carrier-1]['y']+32==observed['standing']['actors'][victim-1]['y']
+        if frame>=1570 and 'carrying' not in observed:
+            request('menu',**{'open':True})
+            observed['carrying']=request('smb2_coop_world')
+            assert observed['carrying']['links'][carrier-1]['carrying']==victim,observed['carrying']
+            assert observed['carrying']['links'][victim-1]['held_by']==carrier,observed['carrying']
+            assert observed['carrying']['actors'][carrier-1]['holding'],observed['carrying']
+            request('screenshot',layer='picture',path=str(out/'teammate-carried.png'))
+            request('save_state',path=str(out/'teammate-carried.cycstate'))
+            request('load_state',path=str(out/'teammate-carried.cycstate'))
+            restored=request('smb2_coop_world')
+            assert {k:v for k,v in observed['carrying'].items() if k!='id'}=={k:v for k,v in restored.items() if k!='id'}
+            request('menu',**{'open':False})
+        if frame>=1640 and 'carried_movement' not in observed:
+            observed['carried_movement']=request('smb2_coop_world')
+            a=observed['carried_movement']['actors']
+            assert a[carrier-1]['x']>observed['carrying']['actors'][carrier-1]['x'],observed['carried_movement']
+            assert abs(a[carrier-1]['x']-a[victim-1]['x'])<=1,observed['carried_movement']
+            for seat in range(1,5):request('smb2_coop_actor',player=seat,invulnerability=0)
+            if args.teammate_death:
+                dead=carrier if args.teammate_death=='carrier' else victim
+                request('smb2_coop_actor',player=dead,y=a[dead-1]['y']+512,state=7)
+            if args.teammate_door:
+                terrain=bytes.fromhex(request('read_ram',addr=0x6000,len=2400)['hex'])
+                door=door_offsets(terrain)[-1]
+                request('smb2_coop_actor',player=carrier,x=(door%16)*16,y=(door//240)*240+((door%240)//16)*16-16)
+        if args.teammate_door and frame>=1800 and 'carried_door' not in observed:
+            observed['carried_door']=request('smb2_coop_world')
+            a=observed['carried_door']['actors']
+            assert a[carrier-1]['room']!=observed['carrying']['actors'][carrier-1]['room'],observed['carried_door']
+            assert a[carrier-1]['room']==a[victim-1]['room'],observed['carried_door']
+            assert observed['carried_door']['links'][victim-1]['held_by']==carrier,observed['carried_door']
+            assert all(a[s-1]['room']==observed['carrying']['actors'][s-1]['room'] for s in range(1,5) if s not in (carrier,victim))
+            request('screenshot',layer='picture',path=str(out/'teammate-door.png'))
+        if args.teammate_death and frame>=1840:
+            observed['carried_death']=request('smb2_coop_world')
+            w=observed['carried_death']
+            assert w['actors'][dead-1]['fallen'],w
+            assert sum(a['fallen'] for a in w['actors'])==1 and w['lives']==observed['carrying']['lives'],w
+            assert not w['links'][carrier-1]['carrying'] and not w['links'][victim-1]['held_by'],w
+            assert w['failures']==0,w
+            break
+        if not args.teammate_death and frame>=(1872 if args.teammate_door else 1672) and 'thrown' not in observed:
+            observed['thrown']=request('smb2_coop_world')
+            assert not observed['thrown']['links'][carrier-1]['carrying'] and not observed['thrown']['links'][victim-1]['held_by'],observed['thrown']
+            assert observed['thrown']['links'][victim-1]['vx'] or observed['thrown']['links'][victim-1]['vy'],observed['thrown']
+            assert observed['thrown']['actors'][victim-1]['x']!=observed['thrown']['actors'][carrier-1]['x'],observed['thrown']
+            assert observed['thrown']['failures']==0,observed['thrown']
+            assert [a['health'] for a in observed['thrown']['actors']]==[a['health'] for a in observed['teammate_setup']['actors']]
+            request('screenshot',layer='picture',path=str(out/'teammate-thrown.png'))
+            break
     if args.jar:
         if frame>=1420 and 'jar_setup' not in observed:
             w=request('smb2_coop_world');source=w['actors'][args.jar-1]['room']
@@ -298,18 +380,31 @@ while p.poll() is None:
             observed['potion_door']=objects
             door=next(o for o in objects['objects'] if o['type']==0x3c and o['state']==1)
             request('smb2_coop_actor',player=seat,x=door['x'],y=door['y'])
-        if frame>=1940+subspace_delay and 'in_subspace' not in observed:
+            if args.carried_subspace:
+                request('smb2_coop_actor',player=3,area=observed['potion_pulled']['actors'][seat-1]['area'],x=door['x'],y=door['y'])
+                request('smb2_coop_actor',player=seat,x=door['x'],y=door['y']-32)
+        if frame>=(2040 if args.carried_subspace else 1940)+subspace_delay and 'in_subspace' not in observed:
             observed['in_subspace']=request('smb2_coop_world')
             actor=observed['in_subspace']['actors'][seat-1]
             assert actor['subarea']==2 and actor['return_room']==room+1,observed['in_subspace']
             observed['subspace_objects']=request('smb2_coop_objects',room=actor['room'])
-            mushroom=next(o for o in observed['subspace_objects']['objects'] if o['type']==0x3f)
-            request('smb2_coop_actor',player=seat,x=mushroom['x'],y=mushroom['y']-16)
-            # Force ownership only; the original mushroom handler applies the
-            # upgrade/healing and stage consumption, without completion cheats.
-            request('smb2_coop_object',room=actor['room'],slot=mushroom['slot'],carry_by=seat)
+            if args.carried_subspace:
+                assert observed['in_subspace']['links'][2]['held_by']==seat,observed['in_subspace']
+                assert observed['in_subspace']['actors'][2]['room']==actor['room'],observed['in_subspace']
+                request('save_state',path=str(out/'subspace-carried.cycstate'))
+            else:
+                mushroom=next(o for o in observed['subspace_objects']['objects'] if o['type']==0x3f)
+                request('smb2_coop_actor',player=seat,x=mushroom['x'],y=mushroom['y']-16)
+                # Force ownership only; the original mushroom handler applies the
+                # upgrade/healing and stage consumption, without completion cheats.
+                request('smb2_coop_object',room=actor['room'],slot=mushroom['slot'],carry_by=seat)
             request('screenshot',layer='picture',path=str(out/'subspace.png'))
-        if frame>=2100+subspace_delay and 'shared_upgrade' not in observed:
+        if args.carried_subspace and frame>=2150 and 'subspace_release' not in observed:
+            observed['subspace_release']=request('smb2_coop_world')
+            assert not observed['subspace_release']['links'][2]['held_by'],observed['subspace_release']
+            assert all(a['subarea']==2 and a['subspace_timer']>0 for a in observed['subspace_release']['actors'][1:3]),observed['subspace_release']
+            request('save_state',path=str(out/'subspace-released.cycstate'))
+        if not args.carried_subspace and frame>=2100+subspace_delay and 'shared_upgrade' not in observed:
             observed['shared_upgrade']=request('smb2_coop_world')
             assert all(a['max_health']==1 and a['health']==0x2f for a in observed['shared_upgrade']['actors']),observed['shared_upgrade']
             assert observed['shared_upgrade']['actors'][subspace_fallen-1]['fallen'],observed['shared_upgrade']
@@ -338,11 +433,11 @@ while p.poll() is None:
             observed['first_return']=request('smb2_coop_world')
             if args.subspace_peer=='overlap':
                 assert observed['first_return']['actors'][1]['subarea']==0 and observed['first_return']['actors'][2]['subarea']==2,observed['first_return']
-        if frame>=(2600 if args.subspace_peer else 2420)+subspace_delay and 'subspace_return' not in observed:
+        if frame>=(2600 if args.subspace_peer or args.carried_subspace else 2420)+subspace_delay and 'subspace_return' not in observed:
             observed['subspace_return']=request('smb2_coop_world')
             assert observed['subspace_return']['actors'][seat-1]['room']==room,observed['subspace_return']
             assert observed['subspace_return']['failures']==0,observed['subspace_return']
-            if args.subspace_peer:
+            if args.subspace_peer or args.carried_subspace:
                 assert observed['subspace_return']['actors'][2]['room']==room and observed['subspace_return']['actors'][2]['return_room']==0,observed['subspace_return']
             break
     if args.progress and frame>=1420 and 'campaign_setup' not in observed:
@@ -578,7 +673,7 @@ while p.poll() is None:
         observed['overlap']=request('smb2_coop_objects',room=shared)
         request('save_state',path=str(out/'pool.cycstate'))
         break
-if rooms_mode or deaths_mode or args.progress or args.warp or args.subspace or args.jar:
+if rooms_mode or deaths_mode or args.progress or args.warp or args.subspace or args.jar or args.teammates:
     request('menu',**{'open':True})
     before_restore=request('smb2_coop_world')
     request('save_state',path=str(out/'rooms-paused.cycstate'))
@@ -604,12 +699,13 @@ assert before[0]['x']==moved[0]['x']
 assert moved[1]['x']>before[1]['x']
 assert jump[2]['y']!=moved[2]['y']
 print('PASS: four native actors, P2-only horizontal movement and P3-only jump',flush=True)
+if args.teammates:print('PASS: carried native death releases teammate; only the fallen seat waits and no team stock is spent' if args.teammate_death else 'PASS: native stand, B-button lift/carry/throw of a real teammate; carried save/load; no teammate health loss',flush=True)
 if args.jar:
     print('PASS: authored jar entry and native above-top return keep other seats in their own room',flush=True)
     if args.jar_peer:print('PASS: shared jar objects, staggered independent returns and cached re-entry without a duplicate key or authored actor',flush=True)
 if args.subspace:
     assert observed['subspace_return']['actors'][args.subspace-1]['return_room']==0
-    print('PASS: native potion/door Subspace entry and timed independent return; mushroom handler upgrades/heals living and fallen teammates',flush=True)
+    print('PASS: carried teammate follows the native Subspace door, releases, and retains its independent timed return' if args.carried_subspace else 'PASS: native potion/door Subspace entry and timed independent return; mushroom handler upgrades/heals living and fallen teammates',flush=True)
     if args.subspace_peer:
         print('PASS: distinct Subspace windows and both upgrades' if args.subspace_peer=='separate' else 'PASS: shared cached Subspace, no duplicate upgrade, independent overlapping return timers',flush=True)
 if rooms_mode:

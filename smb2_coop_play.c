@@ -24,7 +24,7 @@
 #define PREFIX "super-mario-bros-2.coop."
 #define MAX_ROOMS 64
 #define OBJECTS 127 /* Object/player collision indices must stay below signed $80. */
-#define WORLD_VERSION 10
+#define WORLD_VERSION 11
 #define OBJECT_ENUM(n) O_##n,
 enum {SMB2_OBJECT_FIELDS(OBJECT_ENUM) OBJECT_FIELDS};
 #define OBJECT_ADDRESS(n) SMB2_##n,
@@ -55,7 +55,10 @@ enum {PLAYER_FIELDS(ENUM) PLAYER_BYTES};
 typedef struct {
     uint8_t data[PLAYER_BYTES], previous, pressed, room, fallen;
     uint8_t return_room; /* Main-room ID plus one; each visit keeps its own origin. */
+    uint8_t standing_on, held_by, carrying;
+    uint32_t released_step;
     uint8_t transferring, transfer[OBJECT_FIELDS];
+    uint8_t transfer_owner;
     int16_t camera_x, camera_y;
     uint8_t oam[256]; /* Native character art packet, in this player's view. */
 } Actor;
@@ -70,6 +73,7 @@ typedef struct {
     uint8_t extra[OBJECTS-9][OBJECT_FIELDS];
     uint8_t door_owner[OBJECTS]; /* One native animation belongs to one entrant. */
     uint8_t exit_owner[OBJECTS];
+    uint8_t passenger[OBJECTS], friendly[OBJECTS];
     uint32_t object_updates[OBJECTS];
     Packet object[OBJECTS];
 } Room;
@@ -147,8 +151,11 @@ static uint8_t object_value(unsigned field,unsigned slot) {
     return r>=0&&r<world.rooms&&slot<OBJECTS?world.room[r].extra[slot-9][field]:0;
 }
 static void object_store(unsigned field,unsigned slot,uint8_t value) {
+    int r=memory_room();
+    if(field==O_EnemyState&&!value&&r>=0&&r<world.rooms&&slot<OBJECTS)
+        world.room[r].friendly[slot]=0;
     if(slot<9)poke(object_address[field]+slot,value);
-    else {int r=memory_room();if(r>=0&&r<world.rooms&&slot<OBJECTS)world.room[r].extra[slot-9][field]=value;}
+    else if(r>=0&&r<world.rooms&&slot<OBJECTS)world.room[r].extra[slot-9][field]=value;
 }
 #define OBJ(n,i) object_value(O_##n,i)
 #define SET_OBJ(n,i,v) object_store(O_##n,i,(uint8_t)(v))
@@ -201,6 +208,9 @@ static bool object_write(uint16_t pc,uint16_t address,uint8_t value) {
             unsigned field=(code&0x7f)-1;
             unsigned slot=(address-object_address[field])&((code&0x80)?255:65535);
             if(slot<OBJECTS) {
+                if(field==O_EnemyState&&!value)world.room[room].friendly[slot]=0;
+                if(field==O_ObjectProjectileTimer&&value&&actor_scope&&ram()[SMB2_ObjectBeingCarriedIndex]==slot)
+                    world.room[room].friendly[slot]=(uint8_t)(actor_owner+1);
                 if(field==O_EnemyState&&!value)world.room[room].exit_owner[slot]=0;
                 if(field==O_ObjectType&&value!=0x42&&value!=0x43&&value!=0x2d)world.room[room].exit_owner[slot]=0;
                 if((field==O_EnemyState&&!value)||(field==O_ObjectType&&value!=0x3c))world.room[room].door_owner[slot]=0;
@@ -283,6 +293,13 @@ static int subarea_enemies(uint16_t address) {
      * main area's table. Both cached rooms already retain their own records. */
     return enabled&&world.started&&actor_scope&&world.room[world.actor[actor_owner].room].subarea==1&&
            !ram()[SMB2_InSubspaceOrJar];
+}
+static int player_damage(uint16_t address) {
+    (void)address;
+    if(!enabled||!object_context.active)return 0;
+    const Room *r=&world.room[object_context.room];
+    return r->friendly[object_context.slot]&&
+        (OBJ(ObjectProjectileTimer,object_context.slot)||OBJ(EnemyState,object_context.slot)==4);
 }
 static void pull(Actor *a) {
     for (unsigned i = 0; i < PLAYER_BYTES; ++i) a->data[i] = ram()[player_address[i]];
@@ -374,6 +391,8 @@ static bool receive_carried(Actor *a,CycModRegs *regs) {
     if(!slot){++world.failures;return false;}
     --slot;
     for(unsigned field=0;field<OBJECT_FIELDS;++field)object_store(field,slot,a->transfer[field]);
+    world.room[a->room].passenger[slot]=a->carrying;
+    world.room[a->room].friendly[slot]=a->transfer_owner;
     SET_OBJ(EnemyRawDataOffset,slot,0xff); /* Its original room retains consumption. */
     SET_OBJ(ObjectBeingCarriedTimer,slot,1);
     poke(SMB2_HoldingItem,1);poke(SMB2_ObjectBeingCarriedIndex,slot);
@@ -458,7 +477,131 @@ static void commit_world(const uint8_t *after, const uint8_t *work) {
     }
 }
 static bool subarea_pending(const Actor *a) {
-    return !a->fallen&&world.room[a->room].subarea!=a->data[P_InSubspaceOrJar];
+    return !a->fallen&&!a->held_by&&world.room[a->room].subarea!=a->data[P_InSubspaceOrJar];
+}
+static uint8_t room_object(const Room *r,unsigned field,unsigned slot);
+static void cache_object(Room *r,unsigned field,unsigned slot,uint8_t value) {
+    if(slot<9)r->ram[object_address[field]+slot]=value;else r->extra[slot-9][field]=value;
+}
+static unsigned passenger_slot(void) {
+    for(unsigned i=OBJECTS;i>9;--i)if(!OBJ(EnemyState,i-1))return i-1;
+    return OBJECTS;
+}
+static void lift_passenger(unsigned seat) {
+    Actor *a=&world.actor[seat];unsigned below=a->standing_on;
+    if(!(a->pressed&0x40)||a->data[P_HoldingItem]||a->held_by||!below||below>world.count)return;
+    Actor *v=&world.actor[below-1];
+    if(v->fallen||v->held_by||v->room!=a->room||v->data[P_PlayerState]!=0)return;
+    unsigned slot=passenger_slot();if(slot==OBJECTS)return;
+    for(unsigned f=0;f<OBJECT_FIELDS;++f)object_store(f,slot,0);
+    SET_OBJ(EnemyState,slot,1);SET_OBJ(ObjectType,slot,0x33);
+    SET_OBJ(EnemyRawDataOffset,slot,0xff);SET_OBJ(EnemyArray_46E,slot,4);
+    SET_OBJ(ObjectHitbox,slot,4);SET_OBJ(ObjectBeingCarriedTimer,slot,7);
+    world.room[a->room].passenger[slot]=(uint8_t)below;
+    world.room[a->room].friendly[slot]=(uint8_t)(seat+1);
+    a->carrying=(uint8_t)below;a->standing_on=0;v->held_by=(uint8_t)(seat+1);v->standing_on=0;
+    poke(SMB2_ObjectBeingCarriedIndex,slot);poke(SMB2_HoldingItem,1);
+    poke(SMB2_PlayerState,2);poke(SMB2_PlayerStateTimer,6);poke(SMB2_PlayerAnimationFrame,8);
+    poke(SMB2_Player1JoypadPress,a->pressed&~0x40);
+    pull(a);
+}
+static void release_passenger(unsigned seat,unsigned slot,bool thrown) {
+    Actor *a=&world.actor[seat];if(!a->carrying||a->carrying>world.count)return;
+    Actor *v=&world.actor[a->carrying-1];Room *r=&world.room[a->room];
+    if(slot<OBJECTS) {
+        int x=room_object(r,O_ObjectXHi,slot)*256+room_object(r,O_ObjectXLo,slot);
+        int y=(int16_t)(room_object(r,O_ObjectYHi,slot)*256+room_object(r,O_ObjectYLo,slot))-16;
+        v->data[P_PlayerXHi]=(uint8_t)(x>>8);v->data[P_PlayerXLo]=(uint8_t)x;
+        v->data[P_PlayerYHi]=(uint8_t)(y>>8);v->data[P_PlayerYLo]=(uint8_t)y;
+        v->data[P_PlayerXVelocity]=thrown?room_object(r,O_ObjectXVelocity,slot):0;
+        v->data[P_PlayerYVelocity]=thrown?room_object(r,O_ObjectYVelocity,slot):0;
+        cache_object(r,O_EnemyState,slot,0);r->passenger[slot]=r->friendly[slot]=0;r->object[slot].count=0;
+        if(memory_room()==a->room)SET_OBJ(EnemyState,slot,0);
+    }
+    v->held_by=0;v->standing_on=0;v->released_step=world.steps;
+    v->data[P_PlayerInAir]=1;v->data[P_PlayerDucking]=0;
+    if(!v->fallen&&v->data[P_PlayerState]!=7)v->data[P_PlayerState]=0;
+    v->data[P_PlayerXAcceleration]=v->data[P_PlayerYAcceleration]=0;
+    a->carrying=0;a->data[P_HoldingItem]=0;
+}
+static bool sync_passenger(unsigned seat,CycModRegs *regs,unsigned depth) {
+    Actor *a=&world.actor[seat];if(!a->carrying)return true;
+    if(depth>=world.count||a->carrying>world.count){++world.failures;return false;}
+    unsigned slot=a->data[P_ObjectBeingCarriedIndex];Actor *v=&world.actor[a->carrying-1];
+    bool dying=a->data[P_PlayerState]==7||v->data[P_PlayerState]==7;
+    if(a->fallen||v->fallen||dying||!a->data[P_HoldingItem]) {
+        /* Native throw velocities and position were just written in this room. */
+        if(slot<OBJECTS)for(unsigned f=0;f<OBJECT_FIELDS;++f)cache_object(&world.room[a->room],f,slot,object_value(f,slot));
+        release_passenger(seat,slot,!a->fallen&&!v->fallen&&!dying);return true;
+    }
+    if(v->room!=a->room&&v->data[P_HoldingItem]) {
+        Room *source=&world.room[v->room];unsigned old=v->data[P_ObjectBeingCarriedIndex],dest=passenger_slot();
+        if(old>=OBJECTS||dest==OBJECTS){++world.failures;return false;}
+        for(unsigned f=0;f<OBJECT_FIELDS;++f)object_store(f,dest,room_object(source,f,old));
+        SET_OBJ(EnemyRawDataOffset,dest,0xff);
+        world.room[a->room].passenger[dest]=v->carrying;
+        world.room[a->room].friendly[dest]=source->friendly[old];
+        cache_object(source,O_EnemyState,old,0);source->passenger[old]=source->friendly[old]=0;source->object[old].count=0;
+        v->data[P_ObjectBeingCarriedIndex]=(uint8_t)dest;
+    }
+    push(a);push_camera(a);poke(0x12,slot);regs->x=(uint8_t)slot;
+    if(!bank(SMB2_CarryObject_BANK,regs)||!call(SMB2_CarryObject,regs))return false;
+    int x=OBJ(ObjectXHi,slot)*256+OBJ(ObjectXLo,slot);
+    int y=(int16_t)(OBJ(ObjectYHi,slot)*256+OBJ(ObjectYLo,slot))-16;
+    bool changed_room=v->room!=a->room;
+    v->room=a->room;v->return_room=a->return_room;
+    v->data[P_InSubspaceOrJar]=a->data[P_InSubspaceOrJar];v->data[P_InJarType]=a->data[P_InJarType];
+    v->data[P_CurrentLevelAreaCopy]=a->data[P_CurrentLevelAreaCopy];
+    v->data[P_SubspaceTimer]=a->data[P_SubspaceTimer];
+    if(changed_room) {
+        /* A released passenger must retain a complete native return context,
+         * including its own timed portal, rather than depend on its carrier. */
+        for(unsigned f=P_PlayerXHi_Backup;f<PLAYER_BYTES;++f)v->data[f]=a->data[f];
+        v->data[P_TransitionType]=a->data[P_TransitionType];
+    }
+    v->data[P_PlayerXHi]=(uint8_t)(x>>8);v->data[P_PlayerXLo]=(uint8_t)x;
+    v->data[P_PlayerYHi]=(uint8_t)(y>>8);v->data[P_PlayerYLo]=(uint8_t)y;
+    v->data[P_PlayerXVelocity]=v->data[P_PlayerYVelocity]=0;
+    camera(v,&world.room[v->room]);
+    if(changed_room&&world.room[v->room].subarea==2) {
+        unsigned previous_owner=actor_owner;actor_owner=(unsigned)(v-world.actor);
+        push(v);push_camera(v);
+        bool ok=bank(SMB2_DoorAnimation_Unlocked_BANK,regs)&&call(SMB2_DoorAnimation_Unlocked,regs);
+        if(ok)pull(v);
+        actor_owner=previous_owner;
+        if(!ok){push(a);push_camera(a);return false;}
+    }
+    bool ok=sync_passenger((unsigned)(v-world.actor),regs,depth+1);
+    push(a);push_camera(a);return ok;
+}
+static void support_players(const int *old_x,const int *old_y,const uint8_t *old_room) {
+    for(unsigned p=0;p<world.count;++p) {
+        Actor *a=&world.actor[p];unsigned support=a->standing_on;a->standing_on=0;
+        if(a->fallen||a->held_by||a->room!=old_room[p]||a->data[P_PlayerState]!=0||(int8_t)a->data[P_PlayerYVelocity]<0)continue;
+        int x=actor_x(a),y=actor_y(a);
+        if(support&&support<=world.count) {
+            const Actor *v=&world.actor[support-1];
+            if(!v->fallen&&!v->held_by&&v->room==a->room&&old_room[p]==a->room) {
+                x+=actor_x(v)-old_x[support-1];y+=actor_y(v)-old_y[support-1];
+            }
+        }
+        int head=32767;unsigned best=0;
+        for(unsigned q=0;q<world.count;++q)if(q!=p) {
+            const Actor *v=&world.actor[q];
+            if(v->fallen||v->held_by||v->data[P_PlayerState]==7||v->room!=a->room||old_room[q]!=old_room[p])continue;
+            int offset=(v->data[P_PlayerDucking]||v->data[P_PlayerCurrentSize])?16:0;
+            int top=actor_y(v)+offset;
+            if(abs(x-actor_x(v))<13&&old_y[p]+32<=old_y[q]+offset+4&&y+32>=top&&top<head) {head=top;best=q+1;}
+        }
+        if(best) {
+            y=head-32;a->standing_on=(uint8_t)best;a->data[P_PlayerInAir]=0;
+            a->data[P_PlayerYVelocity]=a->data[P_PlayerYAcceleration]=0;a->data[P_PlayerCollision]|=4;
+            a->data[P_PlayerRidingTimer]=2;
+            a->data[P_PlayerXHi]=(uint8_t)(x>>8);a->data[P_PlayerXLo]=(uint8_t)x;
+            a->data[P_PlayerYHi]=(uint8_t)(y>>8);a->data[P_PlayerYLo]=(uint8_t)y;
+            camera(a,&world.room[a->room]);
+        }
+    }
 }
 static void step_subarea(unsigned seat) {
     Actor *a=&world.actor[seat];if(!subarea_pending(a)||world.pending_mode)return;
@@ -513,9 +656,10 @@ static void step_subarea(unsigned seat) {
                 }
             } else poke(SMB2_MoveCameraX,(uint8_t)(origin_x-a->camera_x));
             if(ok)ok=bank(0,&regs)&&call(SMB2_UseSubareaScreenBoundaries,&regs);
-            if(ok){pull(a);camera(a,&world.room[dest]);push_camera(a);ok=receive_carried(a,&regs);}
+            if(ok){pull(a);camera(a,&world.room[dest]);push_camera(a);}
         }
     }
+    if(ok)ok=receive_carried(a,&regs)&&sync_passenger(seat,&regs,0);
     if(ok) {
         camera(a,&world.room[a->room]);push_camera(a);ok=graphics(a,&regs);
         if(ok){room_palette(&world.room[a->room]);capture(&world.room[a->room]);}
@@ -528,6 +672,7 @@ static void step_subarea(unsigned seat) {
 static void step_actor(unsigned seat) {
     Actor *a = &world.actor[seat];
     if (a->fallen) return;
+    if(a->held_by||a->released_step==world.steps) {a->previous=nes_input_seat((int)seat+1);a->pressed=0;return;}
     unsigned source=a->room;
     Room *r = &world.room[a->room];
     uint8_t after[2048], work[8192];
@@ -548,6 +693,7 @@ static void step_actor(unsigned seat) {
      * handlers that return nonlocally retain the real enclosing JSR frame. */
     actor_scope=true;actor_owner=seat;object_limits(true);sync_team();
     cyc_mod_allow_isolated_hooks(true);
+    lift_passenger(seat);
     bool nonlocal=a->data[P_PlayerState]==4 || (a->data[P_InJarType] && actor_y(a)<-16);
     bool ok = call(SMB2_SetAreaStartPage,&regs) && bank(0,&regs) &&
         call(nonlocal?(r->ram[SMB2_IsHorizontalLevel]?SMB2_RunFrame_Horizontal:SMB2_RunFrame_Vertical):SMB2_HandlePlayerState,&regs);
@@ -555,6 +701,7 @@ static void step_actor(unsigned seat) {
         pull(a);
         if(subarea_pending(a))poke(SMB2_CurrentLevelArea,r->area);
         if(ram()[SMB2_DoAreaTransition]&&!world.pending_mode)ok=transition_actor(a,&regs);
+        if(ok)ok=sync_passenger(seat,&regs,0);
         r=&world.room[a->room];
         camera(a,r);
         if(ok&&!nonlocal&&!world.pending_mode&&!subarea_pending(a)) {push_camera(a);ok=call(SMB2_SetPlayerScreenPosition,&regs);if(ok)pull(a);}
@@ -596,6 +743,7 @@ static int object_entry(uint16_t address) {
     if(regs.x>=OBJECTS)return 0;
     unsigned anchor=world_scope?world_owner:0,index=world.actor[anchor].room,slot=regs.x;
     Packet *packet=&world.room[index].object[slot];packet->count=0;
+    if(world.room[index].passenger[slot])return 1; /* Real character art/physics stays in Actor. */
     if(!OBJ(EnemyState,slot))return 0;
     if(OBJ(ObjectType,slot)==0x3f&&OBJ(EnemyState,slot)==1&&world.mushroom[OBJ(EnemyVariable,slot)&1]) {
         SET_OBJ(EnemyState,slot,0);
@@ -780,7 +928,14 @@ static bool controlled_world(unsigned index) {
             }
         }
         else native_timers_done|=(uint8_t)(1u<<seat);
-        if(ok) {pull(a);camera(a,&world.room[a->room]);graphics(a,&regs);}
+        if(ok) {
+            pull(a);
+            /* A native door can finish during the room's world pass. Move a
+             * passenger on that same step, before another room sees it. */
+            ok=sync_passenger(seat,&regs,0);
+            if(ok){camera(a,&world.room[a->room]);ok=graphics(a,&regs);}
+            if(ok)capture(&world.room[a->room]);
+        }
     }
     cyc_mod_isolate_end();
     world_scope=false;object_limits(world.primary_binding!=0);
@@ -798,6 +953,7 @@ static int area_reset(uint16_t address) {
     unsigned carried=ram()[SMB2_ObjectBeingCarriedIndex];
     if(ram()[SMB2_HoldingItem]&&carried<OBJECTS&&OBJ(EnemyState,carried)==1) {
         for(unsigned field=0;field<OBJECT_FIELDS;++field)a->transfer[field]=object_value(field,carried);
+        a->transfer_owner=world.room[a->room].friendly[carried];
         a->transferring=1;
     } else poke(SMB2_HoldingItem,0); /* A used key or destroyed item is no longer carried. */
     poke(SMB2_ObjectCarriedOver,0);
@@ -813,6 +969,7 @@ static int area_reset(uint16_t address) {
             (world.room[a->room].subarea||(abs(x-actor_x(a))<32&&abs(y-actor_y(a))<64));
         if(door || (ram()[SMB2_HoldingItem]&&i==carried)) {
             SET_OBJ(EnemyState,i,0);world.room[a->room].object[i].count=0;
+            world.room[a->room].passenger[i]=world.room[a->room].friendly[i]=0;
             world.room[a->room].door_owner[i]=0;
         }
     }
@@ -895,6 +1052,7 @@ static int frame(uint16_t address) {
         world.oneup=ram()[SMB2_Mushroom1upPulled];world.visits=ram()[SMB2_SubspaceVisits];
         for(unsigned p=0;p<world.count;++p) {
             pull(&world.actor[p]);world.actor[p].room=(uint8_t)room;
+            world.actor[p].released_step=UINT32_MAX;
             world.actor[p].data[P_CurrentCharacter]=roster->character[p];
             if(p)world.actor[p].data[P_PlayerLock]=0;
         }
@@ -903,14 +1061,23 @@ static int frame(uint16_t address) {
     if(primary_ran) {primary->previous=ram()[SMB2_Player1JoypadHeld];primary->pressed=ram()[SMB2_Player1JoypadPress];}
     camera(primary,&world.room[room]);
     native_timers_done=0;
+    int old_x[4],old_y[4];uint8_t old_room[4];
+    for(unsigned p=0;p<world.count;++p){old_x[p]=actor_x(&world.actor[p]);old_y[p]=actor_y(&world.actor[p]);old_room[p]=world.actor[p].room;}
     step_subarea(0);
     for(unsigned p=primary_ran?1:0;p<world.count;++p) step_actor(p);
+    support_players(old_x,old_y,old_room);
     for(unsigned i=0;i<world.rooms;++i)if(i!=room)controlled_world(i);
     unsigned owner=room_owner(room);
     bool replaced=true;
     if(owner<world.count)controlled_world(room);
     if(world.pending_mode) {handoff_progression();++world.steps;return 1;}
     for(unsigned p=0;p<world.count;++p)step_subarea(p);
+    for(unsigned p=0;p<world.count;++p) {
+        Actor *a=&world.actor[p];
+        if(a->carrying&&(a->fallen||world.actor[a->carrying-1].fallen||a->data[P_PlayerState]==7||
+                        world.actor[a->carrying-1].data[P_PlayerState]==7))
+            release_passenger(p,a->data[P_ObjectBeingCarriedIndex],false);
+    }
     bool all_fallen=true;
     for(unsigned p=0;p<world.count;++p)if(!world.actor[p].fallen)all_fallen=false;
     if(all_fallen&&!world.team_retry) {
@@ -947,9 +1114,17 @@ static int frame(uint16_t address) {
         int sy=actor_y(primary)-cy;
         poke(SMB2_PlayerScreenX,actor_x(primary)-cx);poke(SMB2_PlayerScreenYHi,sy>>8);poke(SMB2_PlayerScreenYLo,sy);
     }
-    /* Sample P1 with native art too, independent of the original OAM budget. */
+    /* Sample final body positions, including native ducking art while held. */
     CycModRegs regs;cyc_mod_regs(&regs);
-    if(cyc_mod_isolate_begin()) {push(primary);graphics(primary,&regs);cyc_mod_isolate_end();}
+    if(cyc_mod_isolate_begin()) {
+        for(unsigned p=0;p<world.count;++p) {
+            Actor *a=&world.actor[p];if(a->fallen)continue;
+            push(a);
+            if(a->held_by){poke(SMB2_PlayerDucking,1);poke(SMB2_PlayerAnimationFrame,4);}
+            graphics(a,&regs);
+        }
+        cyc_mod_isolate_end();
+    }
     ++world.steps;
     return replaced?1:0; /* Exactly one world pass for each occupied room. */
 }
@@ -980,6 +1155,7 @@ void smb2_coop_play_init(bool active) {
     nes_mod_set_function_hook_enabled(PREFIX "controller",enabled);
     nes_mod_set_function_hook_enabled(PREFIX "player-screen",enabled);
     nes_mod_set_function_hook_enabled(PREFIX "subarea-enemies",enabled);
+    nes_mod_set_function_hook_enabled(PREFIX "player-damage",enabled);
     nes_mod_set_function_hook_enabled(PREFIX "bounds",enabled);
     nes_mod_set_function_hook_enabled(PREFIX "destroy",enabled);
     nes_mod_set_function_hook_enabled(PREFIX "campaign-input",enabled);
@@ -1080,13 +1256,19 @@ const uint32_t *smb2_coop_play_present(int *width,int *height) {
 }
 void smb2_coop_play_debug(int id) {
     bool ready=world.started&&!world.progressing&&!world.team_retry&&ram()[SMB2_AreaInitialized]&&(ram()[SMB2_StackArea]&0x80);
-    char fields[2400];size_t n=(size_t)snprintf(fields,sizeof fields,"\"started\":%s,\"ready\":%s,\"rooms\":%u,\"steps\":%u,\"failures\":%u,\"progressing\":%s,\"finisher\":%u,\"lives\":%u,\"continues\":%u,\"coins\":%u,\"actors\":[",
+    char fields[4096];size_t n=(size_t)snprintf(fields,sizeof fields,"\"started\":%s,\"ready\":%s,\"rooms\":%u,\"steps\":%u,\"failures\":%u,\"progressing\":%s,\"finisher\":%u,\"lives\":%u,\"continues\":%u,\"coins\":%u,\"actors\":[",
         world.started?"true":"false",ready?"true":"false",world.rooms,world.steps,world.failures,world.progressing?"true":"false",world.finisher+1,
         ready?world.lives:ram()[SMB2_ExtraLives],ready?world.continues:ram()[SMB2_Continues],ready?world.coins:ram()[SMB2_SlotMachineCoins]);
     for(unsigned p=0;p<world.count;++p) {
         const Actor *a=&world.actor[p];
         const Room *r=&world.room[a->room];
         n+=(size_t)snprintf(fields+n,sizeof fields-n,"%s{\"seat\":%u,\"character\":%u,\"room\":%u,\"level\":%u,\"area\":%u,\"subarea\":%u,\"return_room\":%u,\"x\":%d,\"y\":%d,\"state\":%u,\"health\":%u,\"max_health\":%u,\"buttons\":%u,\"lock\":%u,\"collision\":%u,\"transition\":%u,\"page\":%u,\"holding\":%u,\"carried\":%u,\"door_timer\":%u,\"subspace_timer\":%u,\"transferring\":%s,\"fallen\":%s}",p?",":"",p+1,a->data[P_CurrentCharacter],a->room,r->level,r->area,r->subarea,a->return_room,actor_x(a),actor_y(a),a->data[P_PlayerState],a->data[P_PlayerHealth],a->data[P_PlayerMaxHealth],a->previous,a->data[P_PlayerLock],a->data[P_PlayerCollision],a->data[P_TransitionType],a->data[P_CurrentLevelPage],a->data[P_HoldingItem],a->data[P_ObjectBeingCarriedIndex],a->data[P_DoorAnimationTimer],a->data[P_SubspaceTimer],a->transferring?"true":"false",a->fallen?"true":"false");
+    }
+    n+=(size_t)snprintf(fields+n,sizeof fields-n,"],\"links\":[");
+    for(unsigned p=0;p<world.count;++p) {
+        const Actor *a=&world.actor[p];
+        n+=(size_t)snprintf(fields+n,sizeof fields-n,"%s{\"seat\":%u,\"standing_on\":%u,\"held_by\":%u,\"carrying\":%u,\"vx\":%d,\"vy\":%d}",
+            p?",":"",p+1,a->standing_on,a->held_by,a->carrying,(int8_t)a->data[P_PlayerXVelocity],(int8_t)a->data[P_PlayerYVelocity]);
     }
     snprintf(fields+n,sizeof fields-n,"]");cyc_tcp_ok(id,fields);
 }
@@ -1292,7 +1474,15 @@ static int validate(const uint8_t *in,int length) {
            a->return_room<=v->rooms&&(!a->return_room||!v->room[a->return_room-1].subarea)&&
            (!v->room[a->room].subarea||a->return_room==v->room[a->room].parent)&&
            a->camera_x>=0&&a->camera_x<=2560&&a->camera_y>=0&&a->camera_y<=2559;
+        if(ok)ok=a->standing_on<=v->count&&a->held_by<=v->count&&a->carrying<=v->count&&a->transfer_owner<=v->count&&
+            a->standing_on!=p+1&&a->held_by!=p+1&&a->carrying!=p+1&&
+            (!a->held_by||v->actor[a->held_by-1].carrying==p+1)&&
+            (!a->carrying||v->actor[a->carrying-1].held_by==p+1);
         if(ok)characters|=1u<<c;
+        unsigned chain=p;
+        for(unsigned depth=0;ok&&depth<v->count&&v->actor[chain].held_by;++depth) {
+            chain=v->actor[chain].held_by-1;if(chain>=v->count||chain==p)ok=false;
+        }
     }
     const ObjectContext *ctx=&v->object_binding;
     if(ok)ok=ctx->active<=1&&(!ctx->active||(ctx->room<v->rooms&&ctx->slot<OBJECTS&&
@@ -1306,7 +1496,8 @@ static int validate(const uint8_t *in,int length) {
                  v->room[v->room[r].parent-1].level!=v->room[r].level||v->room[r].origin_x<0||v->room[r].origin_x>2559||
                  v->room[r].origin_y<0||v->room[r].origin_y>2559)))ok=false;
             for(unsigned i=0;i<OBJECTS;++i)
-                if(v->room[r].object[i].count>64||v->room[r].door_owner[i]>v->count||v->room[r].exit_owner[i]>v->count)ok=false;
+                if(v->room[r].object[i].count>64||v->room[r].door_owner[i]>v->count||v->room[r].exit_owner[i]>v->count||
+                   v->room[r].passenger[i]>v->count||v->room[r].friendly[i]>v->count)ok=false;
         }
     }
     free(v);return ok;
@@ -1326,6 +1517,7 @@ NES_MOD_CONSTRUCTOR(register_coop_play) {
     nes_mod_register_function_entry_plugin(PREFIX "controller",SMB2_HandlePlayerState,controller_entry);
     nes_mod_register_function_entry_plugin(PREFIX "player-screen",SMB2_SetPlayerScreenPosition,player_screen);
     nes_mod_register_function_entry_plugin(PREFIX "subarea-enemies",SMB2_CopyEnemyDataToMemory,subarea_enemies);
+    nes_mod_register_function_entry_plugin(PREFIX "player-damage",SMB2_DamagePlayer,player_damage);
     nes_mod_register_function_entry_plugin(PREFIX "campaign-input",SMB2_UpdateJoypads_Loop,campaign_input);
     nes_mod_register_function_entry_plugin(PREFIX "campaign-driver",SMB2_ResetAreaAndProcessGameMode,campaign_driver);
     nes_mod_register_function_entry_plugin(PREFIX "bounds",SMB2_HandleEnemyScreenBounds,object_bounds);

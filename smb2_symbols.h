@@ -566,8 +566,12 @@
 #define SMB2_CopyJarDataToMemory_BANK 7
 #define SMB2_CopyLevelDataToMemory 0xF754
 #define SMB2_CopyLevelDataToMemory_BANK 7
+#define SMB2_DamagePlayer 0xB9FA
+#define SMB2_DamagePlayer_BANK 1
 #define SMB2_DoAreaReset 0xF6DA
 #define SMB2_DoAreaReset_BANK 7
+#define SMB2_DoorAnimation_Unlocked 0xB964
+#define SMB2_DoorAnimation_Unlocked_BANK 0
 #define SMB2_EnemyBehavior_SubspaceDoor 0x9719
 #define SMB2_EnemyBehavior_SubspaceDoor_BANK 1
 #define SMB2_EnemyDestroy 0x89A9
