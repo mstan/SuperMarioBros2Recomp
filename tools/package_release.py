@@ -83,6 +83,7 @@ def digest(path):
 def stage(build, dest, platform, widescreen=False):
     cache = (build / 'CMakeCache.txt').read_text()
     assert 'NESRECOMP_BACKEND:STRING=cycle' in cache, 'Package the cycle backend'
+    assert not re.search(r'^SMB2_COOP_NET_TEST_BOOT:BOOL=(?:ON|TRUE|1)\s*$',cache,re.MULTILINE), 'Never package a fixture-enabled QA target'
     def cached_path(name, fallback):
         match = re.search(r'^'+re.escape(name)+r':[^=]+=(.*)$',cache,re.MULTILINE)
         return Path(match[1].strip()) if match and match[1].strip() else fallback
@@ -92,6 +93,7 @@ def stage(build, dest, platform, widescreen=False):
     if runtime == build:
         assert 'CMAKE_BUILD_TYPE:STRING=Release' in cache
     binary = APP + ('.exe' if platform == 'windows' else '')
+    assert b'NET_TEST_BOOT preadmission_digest' not in (runtime / binary).read_bytes(), 'Never package a fixture-enabled QA binary'
     sources = {'keybinds.ini': ui / 'keybinds.ini',
                'CYCLE-MIGRATION.md': ROOT / 'CYCLE-MIGRATION.md',
                'WIDESCREEN.md': ROOT / 'WIDESCREEN.md'}

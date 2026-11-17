@@ -16,6 +16,7 @@ parser.add_argument('--exe',type=Path,required=True)
 parser.add_argument('--rom',type=Path,required=True)
 parser.add_argument('--out',type=Path,required=True)
 parser.add_argument('--rooms',action='store_true')
+parser.add_argument('--audio',action='store_true',help='With --rooms: native BGM by room, secondary-room jump FX, overlap deduplication and fallen-seat music retention')
 parser.add_argument('--four-rooms',action='store_true',help='Keep four distinct authored areas live and qualify their shared simulation and independent pictures')
 parser.add_argument('--pickup',action='store_true',help='Pull original grass in P2 room before P1 arrives; implies --rooms')
 parser.add_argument('--transfer',action='store_true',help='Carry one native grass object through three doors into cached and new rooms')
@@ -28,6 +29,7 @@ parser.add_argument('--deaths',action='store_true',help='Force native dying stat
 parser.add_argument('--game-over',choices=('continue','new'),help='Force a one-life wipe and use the native continue or new-campaign flow')
 parser.add_argument('--first-fallen',type=int,choices=(1,2,3,4),default=2)
 parser.add_argument('--interp-only',action='store_true')
+parser.add_argument('--paced',action='store_true',help='Use normal frame pacing when host polling could skip short scripted input windows')
 parser.add_argument('--widescreen',choices=('fit','16:9','21:9','32:9'))
 parser.add_argument('--pool',action='store_true',help='Use native doors to bring four players to one room, then test distant activation and overlap')
 parser.add_argument('--contacts',action='store_true',help='Place all four beside one native enemy, retaining hostile damage and one AI update per step; use --pool')
@@ -48,6 +50,7 @@ parser.add_argument('--teammate-death',choices=('carrier','passenger'),help='For
 parser.add_argument('--teammate-size',action='store_true',help='Force health adjustments while held; require native shrink/grow and preserve an in-progress change when thrown')
 parser.add_argument('--carried-subspace',action='store_true',help='Carry P3 into Subspace, release, and verify both native timed returns; use --subspace 2')
 args=parser.parse_args()
+assert not args.audio or args.rooms,'Use --audio with --rooms'
 jar_prefix='' if args.jar==1 else f'{args.jar}:'
 jar_peer=2 if args.jar==1 else 3
 subspace_delay=240 if args.subspace==1 else 0
@@ -130,14 +133,17 @@ if args.finale:
 if args.four_rooms:
     with timeline.open('a') as f:f.write('1450 RIGHT\n1468 -\n1450 2:LEFT\n1468 2:-\n1450 3:A\n1468 3:-\n1450 4:RIGHT\n1468 4:-\n')
 timeline.write_text(''.join(sorted(timeline.read_text().splitlines(keepends=True),key=lambda line:int(line.split()[0]))))
+if args.audio:
+    lines=timeline.read_text().splitlines(keepends=True)+['1550 2:A\n','1554 2:-\n']
+    timeline.write_text(''.join(sorted(lines,key=lambda line:int(line.split()[0]))))
 (out/'config.ini').write_text('[Audio]\nEnabled=1\nVolume=0\n[Video]\nFullscreen=0\n')
 with socket.socket() as reserve:
     reserve.bind(('127.0.0.1',0))
     port=reserve.getsockname()[1]
 log=(out/'run.log').open('w')
 p=subprocess.Popen([str(exe),str(rom),'--coop-players','4','--hidden','--no-save','--mods-root',str(mods),
-    '--config',str(out/'config.ini'),'--window-input',str(timeline),'--exit-after','14000' if args.finale else '1800' if args.four_rooms else '5000' if args.subspace_retry else '3100' if args.friendly_bomb else '2100' if args.teammate_door else '1900' if args.teammates else '2400' if args.jar else '2800' if args.subspace else '4100' if args.game_over=='new' else '3300' if args.game_over else str(3600+progress_delay) if args.progress else '3000' if args.warp else '2800' if args.transfer else '2600' if args.pool else '2400' if deaths_mode or args.doors else '2200' if pickup_mode else '1900' if rooms_mode else '1500',
-    '--uncapped','--tcp',str(port)]+(['--interp-only'] if args.interp_only else [])+
+    '--config',str(out/'config.ini'),'--window-input',str(timeline),'--exit-after','2200' if args.audio else '14000' if args.finale else '1800' if args.four_rooms else '5000' if args.subspace_retry else '3100' if args.friendly_bomb else '2100' if args.teammate_door else '1900' if args.teammates else '2400' if args.jar else '2800' if args.subspace else '4100' if args.game_over=='new' else '3300' if args.game_over else str(3600+progress_delay) if args.progress else '3000' if args.warp else '2800' if args.transfer else '2600' if args.pool else '2400' if deaths_mode or args.doors else '2200' if pickup_mode else '1900' if rooms_mode else '1500',
+    '--tcp',str(port)]+([] if args.paced else ['--uncapped'])+(['--interp-only'] if args.interp_only else [])+
     (['--widescreen',args.widescreen] if args.widescreen else []),cwd=out,stdout=log,stderr=subprocess.STDOUT,
     creationflags=subprocess.CREATE_NO_WINDOW if os.name=='nt' else 0,
     env={**os.environ,'NESRECOMP_NO_LAUNCHER':'1','SDL_AUDIODRIVER':'dummy',
@@ -224,6 +230,17 @@ while p.poll() is None:
         last_protected=frame
     if frame>=1300 and 'before' not in observed:
         observed['before']=request('smb2_coop_world')
+        if args.subspace==1:
+            terrain=bytes.fromhex(request('read_ram',addr=0x6000,len=2400)['hex'])
+            door=door_offsets(terrain)[-1]
+            request('smb2_coop_actor',player=1,x=(door%16)*16,y=(door//240)*240+((door%240)//16)*16-16,invulnerability=255)
+            observed['p1_door_setup_frame']=request('state')['frame']
+            assert observed['p1_door_setup_frame']<1420,'Door setup must precede its scheduled native Up input'
+            request('save_state',path=str(out/'intro-door-pending.cycstate'))
+            observed['before']=request('smb2_coop_world')
+        if args.audio:
+            a=request('smb2_coop_audio');observed['audio_overlap']=a
+            assert a['active'] and not a['failures'] and a['rooms']==1,a
         if args.pool:
             observed['physics_check']=request('smb2_coop_physics_check')
             assert observed['physics_check']['failures']==0,observed['physics_check']
@@ -235,7 +252,7 @@ while p.poll() is None:
         assert struct.unpack('>II',(out/'split.png').read_bytes()[16:24])==(640,480)
         if args.widescreen:observed['widescreen']=request('smb2_ws_state')
         request('save_state',path=str(out/'world.cycstate'))
-        if args.progress==1 or args.subspace==1:
+        if args.progress==1:
             terrain=bytes.fromhex(request('read_ram',addr=0x6000,len=2400)['hex'])
             door=door_offsets(terrain)[-1]
             request('smb2_coop_actor',player=1,x=(door%16)*16,y=(door//240)*240+((door%240)//16)*16-16,invulnerability=255)
@@ -593,6 +610,15 @@ while p.poll() is None:
             observed['in_subspace']=request('smb2_coop_world')
             actor=observed['in_subspace']['actors'][seat-1]
             assert actor['subarea']==2 and actor['return_room']==room+1,observed['in_subspace']
+            audio=request('smb2_coop_audio');observed['subspace_audio']=audio
+            assert audio['active'] and not audio['failures'],audio
+            music_actor=observed['in_subspace']['actors'][0]
+            assert audio['music_room']==(music_actor['level']<<8|music_actor['room']),audio
+            voice=next(v for v in audio['voices'] if v['room']==actor['room'])
+            assert voice['music']==0x20,voice
+            if seat==1:
+                assert voice['channels']==31,voice
+                assert any(v['music']==1 and v['room']!=actor['room'] for v in audio['voices']),audio
             observed['subspace_objects']=request('smb2_coop_objects',room=actor['room'])
             if args.carried_subspace:
                 assert observed['in_subspace']['links'][2]['held_by']==seat,observed['in_subspace']
@@ -641,6 +667,11 @@ while p.poll() is None:
             observed['subspace_return']=request('smb2_coop_world')
             assert observed['subspace_return']['actors'][seat-1]['room']==room,observed['subspace_return']
             assert observed['subspace_return']['failures']==0,observed['subspace_return']
+            audio=request('smb2_coop_audio');observed['return_audio']=audio
+            assert audio['active'] and not audio['failures'],audio
+            music_actor=observed['subspace_return']['actors'][0]
+            assert audio['music_room']==(music_actor['level']<<8|music_actor['room']),audio
+            if seat==1:assert next(v for v in audio['voices'] if v['room']==audio['music_room'])['music']==1,audio
             if args.subspace_peer or args.carried_subspace:
                 assert observed['subspace_return']['actors'][2]['room']==room and observed['subspace_return']['actors'][2]['return_room']==0,observed['subspace_return']
             if args.subspace_retry:
@@ -788,8 +819,15 @@ while p.poll() is None:
         break
     if rooms_mode and frame>=1520 and 'separated' not in observed:
         observed['separated']=request('smb2_coop_world')
+        if args.audio:
+            a=request('smb2_coop_audio');observed['audio_separate']=a
+            assert a['active'] and not a['failures'] and a['rooms']==2 and a['music_room']==0,a
+            # Both authored intro/outdoor headers use the overworld song.
+            # Distinct-track routing is covered separately with Subspace.
+            assert {v['room']:v['music'] for v in a['voices']}=={0:1,1:1},a
         request('screenshot',layer='picture',path=str(out/'separated.png'))
         request('smb2_coop_actor',player=1,x=dx,y=dy,invulnerability=255)
+        if args.audio:request('save_state',path=str(out/'audio-separated.cycstate'))
         if pickup_mode:
             remote=observed['separated']['actors'][1]['room']
             grass_map=bytes.fromhex(request('smb2_coop_room',room=remote,addr=0x6000,len=2400)['hex'])
@@ -846,7 +884,12 @@ while p.poll() is None:
             door=next(i for i,t in enumerate(terrain) if t==0x51)
             door_x=(door//240)*256+(door%16)*16
             door_y=((door%240)//16)*16-16
-        if not args.pool and not args.transfer and not args.doors:break
+        if args.audio:
+            a=request('smb2_coop_audio');observed['audio_reunion']=a
+            assert a['music_room']==1 and a['rooms']==2 and not a['failures'],a
+            assert next(v for v in a['voices'] if v['room']==1)['channels']==31,a
+            request('smb2_coop_actor',player=1,y=observed['reunited']['actors'][0]['y']+512,state=7)
+        elif not args.pool and not args.transfer and not args.doors:break
         if args.pool:
             for seat in (3,4):request('smb2_coop_actor',player=seat,x=dx,y=dy,invulnerability=255)
     if args.transfer and frame>=2354 and 'new_room_setup' not in observed:
@@ -1002,6 +1045,15 @@ while p.poll() is None:
         observed['overlap']=request('smb2_coop_objects',room=shared)
         request('save_state',path=str(out/'pool.cycstate'))
         break
+    if args.audio and frame>=1560 and 'audio_secondary_fx' not in observed:
+        a=request('smb2_coop_audio');observed['audio_secondary_fx']=a
+        v=next(v for v in a['voices'] if v['room']==1)
+        assert not a['failures'] and v['secondary_frames']>0 and v['secondary_effects'][1]==1,a
+    if args.audio and frame>=2120:
+        a=request('smb2_coop_audio');w=request('smb2_coop_world');observed['audio_fallen']={'audio':a,'world':w}
+        assert w['actors'][0]['fallen'] and not w['failures'] and not a['failures'],(w,a)
+        assert a['music_room']==1 and next(v for v in a['voices'] if v['room']==1)['music']==1,a
+        break
 if rooms_mode or deaths_mode or args.progress or args.warp or args.subspace or args.jar or args.teammates or args.finale or args.four_rooms:
     request('menu',**{'open':True})
     before_restore=request('smb2_coop_world')
@@ -1019,6 +1071,16 @@ if rooms_mode or deaths_mode or args.progress or args.warp or args.subspace or a
     original_record=mod_record((out/'rooms-paused.cycstate').read_bytes(),b'super-mario-bros-2.coop.world')[1]
     restored_record=mod_record((out/'rooms-restored.cycstate').read_bytes(),b'super-mario-bros-2.coop.world')[1]
     assert original_record==restored_record
+    if args.audio:
+        def audio_record(path):
+            data=path.read_bytes();at=32
+            while at+8<=len(data):
+                tag=data[at:at+4];n=struct.unpack_from('<I',data,at+4)[0];payload=data[at+8:at+8+n]
+                if tag==b'MOUT' and payload[:64].split(b'\0')[0]==b'super-mario-bros-2.coop.audio':return payload[64:]
+                at+=8+n
+            raise AssertionError('Missing audio continuation')
+        assert audio_record(out/'rooms-paused.cycstate')==audio_record(out/'rooms-restored.cycstate')
+        observed['audio_save_load']='exact native driver, APU, filter and queued PCM record restored while paused'
     observed['save_load']='complete world record and actor state restored exactly while paused'
 request('quit')
 p.wait()

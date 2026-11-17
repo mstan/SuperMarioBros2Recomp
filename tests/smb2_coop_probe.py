@@ -12,12 +12,12 @@ import subprocess
 import zlib
 
 
-def mod_record(data, record_id=b'super-mario-bros-2.coop.state'):
+def mod_record(data, record_id=b'super-mario-bros-2.coop.state', record_tag=b'MOD '):
     offset = 32  # CycState Header
     while offset + 8 <= len(data):
         tag, size = struct.unpack_from('<4sI', data, offset)
         offset += 8
-        if tag == b'MOD ' and data[offset:offset+64].split(b'\0')[0] == record_id:
+        if tag == record_tag and data[offset:offset+64].split(b'\0')[0] == record_id:
             return offset + 64, data[offset+64:offset+size]
         offset += size
     raise AssertionError('Missing co-op snapshot record')
@@ -34,6 +34,7 @@ def main():
     ap.add_argument('--expect-finisher',type=int,choices=(1,2,3,4),help='Require this bonus owner after checkpoint continuation')
     ap.add_argument('--expect-level',type=int,help='Require this running level after checkpoint continuation')
     ap.add_argument('--frames-after',type=int,default=180,help='Finite checkpoint continuation workload')
+    ap.add_argument('--audio',action='store_true',help='With --continue-from: compare native/interpreter WAV output and complete local audio continuation')
     args = ap.parse_args()
     exe, rom, out = args.exe.resolve(), args.rom.resolve(), args.out.resolve()
     assert zlib.crc32(rom.read_bytes()[16:]) == 0x57ac67af
@@ -69,11 +70,22 @@ def main():
                          '--hash-out',out/f'{backend}.hash','--screenshot',out/f'{backend}.png',
                          '--save-state',f'{end-1}:{out/backend}.cycstate']+
                          (['--input',args.continue_input.resolve()] if args.continue_input else [])+
+                         (['--wav-out',out/f'{backend}.wav'] if args.audio else [])+
                          (['--interp-only'] if backend=='interpreter' else []))
         assert (out/'native.hash').read_bytes()==(out/'interpreter.hash').read_bytes()
         assert (out/'native.png').read_bytes()==(out/'interpreter.png').read_bytes()
         assert mod_record((out/'native.cycstate').read_bytes(),b'super-mario-bros-2.coop.world')[1]== \
                mod_record((out/'interpreter.cycstate').read_bytes(),b'super-mario-bros-2.coop.world')[1]
+        if args.audio:
+            import wave,array
+            assert (out/'native.wav').read_bytes()==(out/'interpreter.wav').read_bytes()
+            with wave.open(str(out/'native.wav')) as wav:
+                assert wav.getframerate()==48000 and wav.getnchannels()==1 and wav.getsampwidth()==2
+                pcm=array.array('h',wav.readframes(wav.getnframes()))
+                assert len(pcm)>48000 and sum(int(x)*x for x in pcm)>len(pcm)*100
+            assert mod_record((out/'native.cycstate').read_bytes(),b'super-mario-bros-2.coop.audio',b'MOUT')[1]== \
+                   mod_record((out/'interpreter.cycstate').read_bytes(),b'super-mario-bros-2.coop.audio',b'MOUT')[1]
+            print('PASS: rendered native/interpreter WAV and complete original-driver/APU/output continuation match',flush=True)
         if args.expect_finisher:
             result=mod_record((out/'native.cycstate').read_bytes(),b'super-mario-bros-2.coop.world')[1]
             assert struct.unpack_from('<I',result)[0]>=8 and result[19]==1 and result[20]==args.expect_finisher-1

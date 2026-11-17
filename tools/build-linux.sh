@@ -27,7 +27,8 @@ SLUG=super-mario-bros-2-recomp
 # Override the bundled Windows SDL config, as in SMB USA.
 SDL_CONFIG="$(pkg-config --variable=libdir sdl2)/cmake/SDL2"
 cmake -S "$REPO" -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE=Release \
-    -DSDL2_DIR="$SDL_CONFIG" -DNESRECOMP_BACKEND=cycle -DNESRECOMP_ROM="$ROM"
+    -DSDL2_DIR="$SDL_CONFIG" -DNESRECOMP_BACKEND=cycle -DNESRECOMP_ROM="$ROM" \
+    -DSMB2_COOP_NET_TEST_BOOT=OFF
 cmake --build "$BUILD" --target "$APP" -j"$JOBS"
 
 TOOLS="$BUILD/appimage-tools"

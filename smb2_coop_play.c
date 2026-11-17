@@ -2,6 +2,7 @@
  * game memory, never a second CPU, PPU, clock or emulator instance. */
 #include "smb2_coop_play.h"
 #include "smb2_coop.h"
+#include "smb2_coop_audio.h"
 #include "smb2_symbols.h"
 #include "cyc_mod.h"
 #include "cyc_core.h"
@@ -24,7 +25,7 @@
 #define PREFIX "super-mario-bros-2.coop."
 #define MAX_ROOMS 64
 #define OBJECTS 127 /* Object/player collision indices must stay below signed $80. */
-#define WORLD_VERSION 12
+#define WORLD_VERSION 13
 #define OBJECT_ENUM(n) O_##n,
 enum {SMB2_OBJECT_FIELDS(OBJECT_ENUM) OBJECT_FIELDS};
 #define OBJECT_ADDRESS(n) SMB2_##n,
@@ -79,6 +80,7 @@ typedef struct {
     uint8_t phanto_timer[OBJECTS], phanto_owner[OBJECTS];
     uint32_t phanto_step[OBJECTS];
     uint32_t object_updates[OBJECTS];
+    uint8_t sound[6]; /* Original gameplay requests, consumed once each video frame. */
     Packet object[OBJECTS];
 } Room;
 typedef struct {
@@ -243,6 +245,13 @@ static bool object_write(uint16_t pc,uint16_t address,uint8_t value) {
     int room=memory_room();if(room<0||room>=world.rooms)return false;
     size_t offset=cyc_mod_prg_offset(pc);
     uint8_t *mapped=operand_cell(room,offset,address);
+    if(!mapped&&world.started&&!world.progressing&&value&&address>=0x600&&address<=0x605&&
+       (offset<2*0x4000||offset>=3*0x4000)) {
+        /* The original sound engine shifts and clears these queues; those
+         * writes are not new gameplay events. Indexed NPC aliases are not
+         * sound writes either. Keep an individually fallen seat's last BGM. */
+        if(address!=SMB2_MusicQueue2||(value!=8&&value!=0x80))world.room[room].sound[address-0x600]=value;
+    }
     if(!mapped&&object_context.active&&address==SMB2_PhantoActivateTimer&&
        world.room[room].phanto_key[object_context.slot]&&OBJ(ObjectType,object_context.slot)==0x17) {
         world.room[room].phanto_timer[object_context.slot]=value;return true;
@@ -1341,6 +1350,7 @@ void smb2_coop_play_init(bool active) {
     for(unsigned n=0;n<sizeof ranges/sizeof ranges[0];++n)
         for(unsigned i=ranges[n][0];i<=ranges[n][1];++i)owned[i]=1;
     cyc_mod_copy_cart_payload(assets,sizeof assets);
+    smb2_coop_audio_init(assets);
     memset(object_operand,0,sizeof object_operand);
     for(unsigned i=0;i<sizeof smb2_object_operands/sizeof smb2_object_operands[0];++i)
         object_operand[smb2_object_operands[i].offset]=smb2_object_operands[i].field;
@@ -1379,6 +1389,30 @@ void smb2_coop_play_frame_end(void) {
     capture(r);
     if(!object_context.active)pull(&world.actor[0]);
     rendered_frame=UINT64_MAX;
+}
+void smb2_coop_play_audio_frame(void) {
+    Smb2CoopAudioRoom rooms[4];unsigned count=0;
+    if(enabled&&world.started&&!world.progressing&&!world.team_retry&&
+       ram()[SMB2_AreaInitialized]&&(ram()[SMB2_StackArea]&0x80)) {
+        unsigned mask=(1u<<world.count)-1u;
+#ifdef NESRECOMP_NET
+        if(nes_netplay_active()&&!nes_netplay_is_spectator())mask=nes_netplay_local_seat_mask();
+#endif
+        static const uint8_t music[]={1,4,8,0x40,0x20};
+        for(unsigned p=0;p<world.count;p++)if(mask&(1u<<p)) {
+            unsigned index=world.actor[p].room;const Room *r=&world.room[index];
+            uint16_t key=(uint16_t)((r->level<<8)|index);bool found=false;
+            for(unsigned i=0;i<count;i++)found|=rooms[i].key==key;
+            if(found)continue;
+            unsigned cue=r->ram[SMB2_CompareMusicIndex];
+            rooms[count].key=key;rooms[count].music=r->subarea==2?0x20:r->subarea==1?4:music[cue<5?cue:0];
+            memcpy(rooms[count].queue,r->sound,6);++count;
+        }
+    }
+    smb2_coop_audio_frame(rooms,count);
+    /* Consumption is identical on every peer, regardless of which rooms it
+     * presents or hears. Audio driver/APU state lives only in MOUT. */
+    for(unsigned r=0;r<world.rooms;r++)memset(world.room[r].sound,0,6);
 }
 
 static uint8_t chr(const Room *r, unsigned address, unsigned player_bank) {

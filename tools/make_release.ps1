@@ -34,7 +34,7 @@ function Invoke-HiddenBuild([string]$Executable, [string[]]$ToolArguments) {
 if (-not $SkipBuild) {
     $cmake='C:\Program Files\CMake\bin\cmake.exe'
     if (-not (Test-Path -LiteralPath $cmake)) { $cmake=(Get-Command cmake.exe -ErrorAction Stop).Source }
-    $toolArgs=@('-S',$root,'-B',$build,'-DNESRECOMP_BACKEND=cycle')
+    $toolArgs=@('-S',$root,'-B',$build,'-DNESRECOMP_BACKEND=cycle','-DSMB2_COOP_NET_TEST_BOOT=OFF')
     if ($Rom) { $toolArgs+="-DNESRECOMP_ROM=$((Resolve-Path -LiteralPath $Rom).Path)" }
     Invoke-HiddenBuild $cmake $toolArgs
     Invoke-HiddenBuild $cmake @('--build',$build,'--config','Release')

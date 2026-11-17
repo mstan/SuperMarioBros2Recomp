@@ -25,8 +25,16 @@ one centered below. Selection, bonus and ending screens remain shared.
 Windows and Linux loopback sessions cover saved mixed seating, native roster
 selection, forced rollback, matching tick digests and clean shutdown. The SDL
 host action route has also been exercised separately from the wire input
-fixture. Physical controller ownership, internet sessions, room audio and the
+fixture. Physical controller ownership, internet sessions and the
 whole campaign remain to be qualified before a multiplayer release.
+
+Music follows the first local player's room, including their last room while
+fallen. Other displayed rooms contribute their original gameplay sound effects;
+overlapping views share one room voice. The original sound driver and existing
+2A03 audio renderer supply these sounds. Local audio resumes with current-build
+snapshots and stays outside shared simulation digests. Windows and Linux checks
+cover native/interpreter WAV equivalence, room separation and mixed-seat rollback
+with different Subspace/overworld music. Windows also covers four separate peers.
 
 **This is an unfinished development build.** The current room runtime has been
 checked with P2 taking the original intro-area door while the others remain
