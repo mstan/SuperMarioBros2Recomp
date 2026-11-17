@@ -13,6 +13,21 @@ with A; left/right skips claimed characters. Confirmed cursors and portraits
 remain visible. Characters stay assigned through subsequent stage entries and
 retries. Change the party size in the launcher before starting a new game.
 
+Online machines can each contribute one, two or three local players, with
+four humans total. In Mods, set **Players** to the whole party size and
+**Players on this PC when online** to this machine's share. Assign each local
+player's controls in the launcher's input settings. The host's party setting
+is adopted before play; each machine keeps its own local count. Local seats
+are assigned consecutively in peer order. One local player receives a full
+window view; two receive side-by-side 4:3 views; three receive two above and
+one centered below. Selection, bonus and ending screens remain shared.
+
+Windows and Linux loopback sessions cover saved mixed seating, native roster
+selection, forced rollback, matching tick digests and clean shutdown. The SDL
+host action route has also been exercised separately from the wire input
+fixture. Physical controller ownership, internet sessions, room audio and the
+whole campaign remain to be qualified before a multiplayer release.
+
 **This is an unfinished development build.** The current room runtime has been
 checked with P2 taking the original intro-area door while the others remain
 behind, followed by P1 joining P2 in the outdoor area. Room caches retain terrain,
@@ -23,13 +38,13 @@ captured separately for each view. A 127-slot native object pool replaces the
 original nine slots, and activation follows the union of the players' views.
 The four-player runtime check exercises 11 authored objects at once, independent
 movement during P1's room transition, and deduplicated overlaps. Broader
-spawn/consumption qualification, teammate interactions, full campaign progression,
-general jars and online personal views remain under development. The preview
+spawn/consumption qualification and full campaign coverage remain unfinished. The preview
 is disabled by default and is not a campaign-qualified multiplayer release.
 Individual native deaths wait without spending stock. A full team wipe spends
 one shared life and retries all four with their retained characters. These
-checks force the original dying state; normal damage and the whole campaign
-still require qualification.
+checks force the original dying state. Separate native enemy contact and spike
+checks damage the affected players, while friendly held/thrown bombs cause no
+team damage. The whole campaign still requires qualification.
 
 Stage exits and warps use the original campaign handlers for the whole party.
 The first-stage check covers each seat finishing, revival of a waiting player,
@@ -40,7 +55,9 @@ These checks force boss defeat and pickup or jar-entry prerequisites; they do
 not establish ordinary combat, pickup or authored warp-entry collision behavior.
 The native game-over Continue spends a shared continue and retains characters.
 A new campaign resets selection and requires all four players to confirm again.
-Broader bosses, warps and the ending still require qualification.
+The original Wart death, final door, ending, cast and final screen have also
+been checked, including continuation across native/interpreter snapshots.
+Broader bosses, authored warps and full campaign routes still require checks.
 
 Carried objects retain their complete native state across ordinary room changes,
 using an available destination slot instead of the original fixed slot five.
@@ -50,7 +67,9 @@ animations retain separate entrants, including overlapping entries through the
 same door. Regular and pointer jar checks use authored World 1-2 entrances,
 shared native enemies/key, staggered returns and cached re-entry. Each visitor
 keeps their own native jar type and return position. Exit positioning is forced
-above the jar to exercise its original return handler. Key use, other jar layouts
+above the jar to exercise its original return handler. Native key pickup,
+throwing, handoff, lock use and the original Phanto's holder targeting and room
+migration have been checked with persistent shared identities. Other jar layouts
 and special transitions still need broader campaign checks.
 
 Subspace uses the original potion, door, terrain-generation, mushroom and return
@@ -59,8 +78,11 @@ visitors keep their own return positions and timers, including overlapping visit
 to the same cached window. Mushroom consumption is shared across rooms. Each
 upgrade raises and restores the whole party's health, including fallen teammates
 who keep waiting. Native potion pickup and throwing have been checked for all
-four characters; mushroom ownership is forced in the upgrade check, so normal
-mushroom pickup and broader campaign reset behavior still need qualification.
+four characters. Actual B-button mushroom collection applies both original
+upgrades and healing to the whole team, including fallen players. The native
+same-stage retry retains capacity and consumption; a new stage resets them.
+Ordinary hearts heal only their collector. Broader campaign resource checks
+remain open.
 
 The dependency-free roster/layout tests build with
 `cmake -S tests -B build-coop/tests`, followed by the normal build and CTest

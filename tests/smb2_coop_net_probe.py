@@ -10,10 +10,18 @@ parser.add_argument('--exe',type=Path,required=True)
 parser.add_argument('--rom',type=Path,required=True)
 parser.add_argument('--out',type=Path,required=True)
 parser.add_argument('--players',type=int,choices=(2,3,4),default=4)
+parser.add_argument('--local-players',help='Local humans per physical peer, e.g. 2,2 or 3,1 (total must equal --players)')
+parser.add_argument('--saved-players',action='store_true',help='Read party and local counts from the visible co-op mod saved choices instead of CLI/environment')
+parser.add_argument('--vanilla',action='store_true',help='Check the existing input-v2 path with the original single-player campaign and two peers')
+parser.add_argument('--host-controls',action='store_true',help='Use the SDL host action rows through game TCP instead of the wire-tick input fixture')
 parser.add_argument('--stress',action='store_true',help='Add receive latency/jitter and force guest-visible corrections on peer 2')
 parser.add_argument('--guest-players',type=int,choices=(1,2,3,4),help='Give guests a different initial party size and require adoption of the host setting')
 args=parser.parse_args()
-exe=args.exe.resolve();rom=args.rom.resolve();count=args.players;stress=args.stress
+exe=args.exe.resolve();rom=args.rom.resolve();party=args.players;stress=args.stress
+groups=[int(v) for v in args.local_players.split(',')] if args.local_players else [1]*party
+assert len(groups)>=2 and all(1<=n<=3 for n in groups) and sum(groups)==party,groups
+count=len(groups)
+if args.vanilla:assert groups==[1,1] and not args.saved_players and args.guest_players is None
 out=args.out.resolve();out.mkdir(parents=True,exist_ok=False)
 base=[]
 for _ in range(count):
@@ -39,24 +47,44 @@ atexit.register(preserve)
 for slot in range(count):
  d=out/f"peer{slot+1}";d.mkdir()
  timeline=d/"pad.input"
- rows=[(0,0),(300+80*slot,0x80),(302+80*slot,0),(1300+slot*20,0x80 if slot==2 else 1 if slot%2==0 else 2),(1340+slot*20,0)]
- if slot==0:rows.extend([(180,0x10),(182,0)])
- timeline.write_text("".join(f"{t} {b:02x} 0"+chr(10) for t,b in sorted(rows)))
+ first=sum(groups[:slot]);events={0:[]}
+ for local in range(groups[slot]):
+  seat=first+local
+  for t,b in [(300+80*seat,0x80),(302+80*seat,0),(1300+20*seat,0x80 if seat==2 else 1 if seat%2==0 else 2),(1340+20*seat,0)]:
+   events.setdefault(t,[]).append((local,b))
+ if slot==0:
+  events[180]=[(0,0x10)];events[182]=[(0,0)]
+ pads=[0]*groups[slot];lines=[]
+ for t,changes in sorted(events.items()):
+  for local,b in changes:pads[local]=b
+  lines.append(str(t)+' '+ ' '.join(f'{b:02x} 0' for b in pads)+chr(10))
+ timeline.write_text(''.join(lines))
  (d/"config.ini").write_text(chr(10).join(["[Audio]","Enabled=1","Volume=0","[Video]","Fullscreen=0",""]))
  shutil.copytree(exe.parent/"mods/packages",d/"mods/packages")
  env={k:v for k,v in os.environ.items() if not k.startswith(("NES_NET_","NES_RB_","RNET_SIM_","RNET_RB_"))}
  env.update(NESRECOMP_NO_LAUNCHER="1",SDL_VIDEODRIVER="dummy",SDL_AUDIODRIVER="dummy",NESRECOMP_REPLAY_DIR=str(d/"diagnostics"),
   NES_NETPLAY="1",NES_NET_SLOT=str(slot),NES_NET_SLOTS=str(count),NES_NET_BIND=f"127.0.0.1:{base[slot]}",
   NES_NET_PEER="" if slot==0 else f"127.0.0.1:{base[0]}",NES_NET_TRANSPORT="lan",NES_NET_SESSION_ID="211717",
-  NES_NET_DELAY="2",NES_NET_MODE="rollback",NES_NET_MATCH_TICKS="1800",NES_NET_TEST_INPUT=str(timeline),
-  NES_NET_FINAL_STATE=str(d/"final.cycstate"),NES_RB_FORCE_MISPREDICT="0",NES_RB_FORCE_FORK="0",NES_RB_FORCE_BOOT_FORK="0")
+  NES_NET_LOCAL_PLAYERS=str(groups[slot]),NES_NET_DELAY="2",NES_NET_MODE="rollback",NES_NET_MATCH_TICKS="1800",NES_NET_TEST_INPUT=str(timeline),
+  NES_NET_FINAL_STATE=str(d/"final.cycstate"),NES_NET_SHOT_TICK="1700",NES_RB_FORCE_MISPREDICT="0",NES_RB_FORCE_FORK="0",NES_RB_FORCE_BOOT_FORK="0")
+ if args.host_controls:env.pop('NES_NET_TEST_INPUT')
  if stress:env.update(NES_RB_FORCE_MISPREDICT="45" if slot==1 else "0",RNET_SIM_LATENCY_MS="10",RNET_SIM_JITTER_MS="2")
  log=(d/"run.log").open("w")
- configured=count if slot==0 or args.guest_players is None else args.guest_players
- p=subprocess.Popen([str(exe),str(rom),"--coop-players",str(configured),"--hidden","--no-save","--config",str(d/"config.ini"),
+ configured=party if slot==0 or args.guest_players is None else args.guest_players
+ if args.vanilla:configured=1
+ flags=["--coop-players",str(configured)]
+ if args.saved_players:
+  assert configured>1,'Saved co-op mode requires at least two players'
+  (d/'mods/state.toml').write_text('format_version = 1\n[[feature]]\npackage_id = "super-mario-bros-2.coop"\nid = "coop"\nenabled = true\n'
+   f'[feature.values]\nplayers = "{configured}"\nlocal-players = "{groups[slot]}"\n')
+  env.pop('NES_NET_LOCAL_PLAYERS');flags=[]
+ p=subprocess.Popen([str(exe),str(rom),*flags,"--hidden","--no-save","--config",str(d/"config.ini"),
   "--mods-root",str(d/"mods"),"--tcp",str(tcp[slot]),"--uncapped","--exit-after","2000","--widescreen","16:9"],cwd=d,env=env,stdout=log,stderr=subprocess.STDOUT,
   creationflags=subprocess.CREATE_NO_WINDOW if os.name=='nt' else 0)
- jobs.append(dict(slot=slot,p=p,dir=d,log=log))
+ actions=[(300+80*(first+i),i+1,'a') for i in range(groups[slot])]
+ actions.extend((1300+20*(first+i),i+1,'right' if (first+i)%2==0 else 'left') for i in range(groups[slot]))
+ if slot==0:actions.append((180,1,'start'))
+ jobs.append(dict(slot=slot,p=p,dir=d,log=log,actions=sorted(actions)))
  print("test-owned peer",slot+1,"PID",p.pid,flush=True)
  (out/"processes.json").write_text(json.dumps([{"slot":q["slot"],"pid":q["p"].pid,"tcp":tcp[q["slot"]]} for q in jobs],indent=2))
 for peer in jobs:
@@ -73,14 +101,26 @@ while any(p["p"].poll() is None for p in jobs):
   except RuntimeError:
    if peer["p"].poll() is not None:continue
    raise
+  if args.host_controls:
+   while peer['actions'] and state['frame']>=peer['actions'][0][0]:
+    tick,player,name=peer['actions'].pop(0)
+    request(peer,'action',name=name,player=player,frames=120)
   if state["frame"]>=1500:
    w=request(peer,"smb2_coop_world");observed[slot]={"state":state,"world":w}
-   assert w["started"] and len(w["actors"])==count and not w["failures"],w
-   assert [a["character"] for a in w["actors"]]==[0,3,2,1][:count],w
+   if args.vanilla:
+    assert not w['started'] and not w['actors'],w
+    assert not request(peer,'smb2_coop_state')['enabled']
+    assert int(request(peer,'read_ram',addr=0x4ae)['hex'],16),'Original stage not initialized'
+    assert int(request(peer,'read_ram',addr=0x100)['hex'],16)&0x80,'Original gameplay not active'
+   else:
+    assert w["started"] and len(w["actors"])==party and not w["failures"],w
+    assert [a["character"] for a in w["actors"]]==[0,3,2,1][:party],w
    request(peer,"screenshot",layer="picture",path=str(peer["dir"]/"view.png"))
-   assert struct.unpack(">II",(peer["dir"]/"view.png").read_bytes()[16:24])==(320,240)
-   print("peer",slot+1,"party",count,"and personal 4:3 view",flush=True)
+   expected=(426,240) if args.vanilla else (320 if groups[slot]==1 else 640,480 if groups[slot]==3 else 240)
+   assert struct.unpack(">II",(peer["dir"]/"view.png").read_bytes()[16:24])==expected
+   print("peer",slot+1,"party",party,"local players",groups[slot],"4:3 views",flush=True)
  time.sleep(.01)
+digests=[]
 for peer in jobs:
  code=peer["p"].wait();peer["log"].close()
  text=(peer["dir"]/"run.log").read_text()
@@ -90,6 +130,10 @@ for peer in jobs:
  assert int(counts['desyncs'])==0,summary
  if stress and peer['slot']==1:assert all(int(counts[k])>0 for k in ('episodes','resim_ticks','replays_changed')),summary
  assert "RB quiesced" in text or "quiesced=1" in text,text[-4000:]
+ shots=re.findall(r'^NET_TICK_DIGEST tick=1700 (?:live|replay) (.+)$',text,re.M)
+ assert shots,'Missing settled tick digest'
+ digests.append(shots[-1])
 assert len(observed)==count,observed
-(out/"passed.json").write_text(json.dumps({"passed":True,"binary_sha256":hashlib.sha256(exe.read_bytes()).hexdigest(),"peers":count,"stress":stress},indent=2))
+assert len(set(digests))==1,digests
+(out/"passed.json").write_text(json.dumps({"passed":True,"binary_sha256":hashlib.sha256(exe.read_bytes()).hexdigest(),"peers":count,"logical_players":party,"local_players":groups,"saved_choices":args.saved_players,"vanilla":args.vanilla,"host_controls":args.host_controls,"stress":stress,"settled_digest":digests[0]},indent=2))
 print("PASS native UDP session, independent pads and personal cameras",flush=True)

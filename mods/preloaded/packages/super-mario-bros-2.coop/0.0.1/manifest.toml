@@ -38,3 +38,19 @@ label = "3 players"
 [[option.choice]]
 value = "4"
 label = "4 players"
+
+[[option]]
+feature = "coop"
+id = "local-players"
+label = "Players on this PC when online"
+type = "choice"
+default = "1"
+[[option.choice]]
+value = "1"
+label = "1 local player"
+[[option.choice]]
+value = "2"
+label = "2 local players"
+[[option.choice]]
+value = "3"
+label = "3 local players"

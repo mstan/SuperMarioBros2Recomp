@@ -17,16 +17,25 @@
 
 #define PREFIX "super-mario-bros-2.coop."
 static unsigned configured = 1;
+static unsigned command_line_players;
+static bool configure(unsigned count);
+static void activate(void);
 #ifdef NESRECOMP_NET
 static unsigned offline_configured;
 static int session_get(char *out,int cap) {return snprintf(out,(size_t)cap,"%u",configured);}
+static int session_offer(char *out,int cap) {
+    unsigned count=command_line_players;
+    if(!count)count=nes_mod_feature_selected("super-mario-bros-2.coop","coop")?
+        (unsigned)nes_mod_get_option_int("super-mario-bros-2.coop","coop","players",4):1;
+    configure(count);return session_get(out,cap);
+}
 static int session_apply(const char *value) {
     if(!value||value[0]<'1'||value[0]>'4'||value[1])return 0;
     if(!offline_configured)offline_configured=configured;
-    configured=(unsigned)(value[0]-'0');smb2_coop_init();return 1;
+    configure((unsigned)(value[0]-'0'));smb2_coop_init();return 1;
 }
 static void session_restore(void) {
-    if(offline_configured){configured=offline_configured;offline_configured=0;smb2_coop_init();}
+    if(offline_configured){configure(offline_configured);offline_configured=0;smb2_coop_init();}
 }
 #endif
 static struct {
@@ -43,10 +52,17 @@ const Smb2CoopRoster *smb2_coop_current_roster(void) {
 }
 unsigned smb2_coop_configured_players(void) {return configured;}
 
-bool smb2_coop_configure(unsigned count) {
+static bool configure(unsigned count) {
     if (count < 1 || count > 4) return false;
     configured = count;
+#ifdef NESRECOMP_NET
+    nes_netplay_enable_local_seats(count>1);
+#endif
     return true;
+}
+bool smb2_coop_configure(unsigned count) {
+    if(!configure(count))return false;
+    command_line_players=count;return true;
 }
 
 void smb2_coop_init(void) {
@@ -171,15 +187,29 @@ static int load(const uint8_t *in, int len) {
     memcpy(&state, in, sizeof state);
     return 1;
 }
-static void reset(void) { configured = 1; }
+static void reset(void) {
+    configure(1);
+#ifdef NESRECOMP_NET
+    nes_netplay_set_local_players(1);
+#endif
+    /* Online uses only the sealed native game configuration. Its empty mod
+     * plan still needs this title's saved offer and local binding count. */
+    if(nes_mod_feature_selected("super-mario-bros-2.coop","coop"))activate();
+}
 static void activate(void) {
     char players[8] = "4";
     nes_mod_option_value("super-mario-bros-2.coop", "coop", "players", players, sizeof players);
-    if (players[0] >= '2' && players[0] <= '4' && !players[1]) configured = players[0] - '0';
+    if (players[0] >= '2' && players[0] <= '4' && !players[1]) configure(players[0] - '0');
+#ifdef NESRECOMP_NET
+    char local[8]="1";
+    nes_mod_option_value("super-mario-bros-2.coop","coop","local-players",local,sizeof local);
+    if(local[0]>='1'&&local[0]<='3'&&!local[1])nes_netplay_set_local_players(local[0]-'0');
+#endif
 }
 NES_MOD_CONSTRUCTOR(register_coop) {
 #ifdef NESRECOMP_NET
     nes_netplay_session_register("coop",session_get,session_apply,session_restore);
+    nes_netplay_session_set_offer("coop",session_offer);
 #endif
     nes_mod_register_reset_callback(reset);
     nes_mod_register_activation_plugin("super-mario-bros-2.coop", activate);

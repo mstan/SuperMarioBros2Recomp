@@ -5,6 +5,9 @@
 #include "cyc_ring.h"
 #include "smb2_coop.h"
 #include "smb2_coop_play.h"
+#ifdef NESRECOMP_NET
+#include "nes_netplay.h"
+#endif
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -17,6 +20,12 @@ static void frame_end(void *ctx) {(void)ctx;smb2_coop_play_frame_end();smb2_cycl
 static const uint32_t *present(void *ctx,int *w,int *h) {(void)ctx;return smb2_coop_play_present(w,h);}
 static bool option(void *ctx,const char *key,const char *value) {
     (void)ctx;
+#ifdef NESRECOMP_NET
+    if(!strcmp(key,"--coop-local-players")) {
+        if(!value||value[0]<'1'||value[0]>'3'||value[1])return false;
+        nes_netplay_set_local_players(value[0]-'0');return true;
+    }
+#endif
     if(!strcmp(key,"--coop-players")) {
         return value && value[0]>='1' && value[0]<='4' && !value[1] && smb2_coop_configure((unsigned)(value[0]-'0'));
     }
@@ -60,6 +69,9 @@ static void tcp_setup(void *ctx) {
 const CycHostExtras *cyc_host_extras(void) {
     static const CycHostOption options[]={
         {"--coop-players",true,"1|2|3|4: co-op development roster"},
+#ifdef NESRECOMP_NET
+        {"--coop-local-players",true,"1|2|3: local players on this online machine"},
+#endif
         {"--widescreen",true,"fit|16:9|21:9|32:9|off"},
         {"--widescreen-hud",true,"edges|center"},
         {"--widescreen-enemies",true,"viewport|native"},

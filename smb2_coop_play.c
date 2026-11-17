@@ -1445,9 +1445,9 @@ const uint32_t *smb2_coop_play_present(int *width,int *height) {
     for(unsigned i=0;i<count;++i)seats[i]=i;
 #ifdef NESRECOMP_NET
     if(nes_netplay_active()&&!nes_netplay_is_spectator()) {
-        int local=nes_netplay_local_slot();
-        if(local<0||local>=world.count)return NULL;
-        seats[0]=(unsigned)local;count=1;mask=1u<<local;
+        mask=nes_netplay_local_seat_mask();count=0;
+        for(unsigned i=0;i<world.count;i++)if(mask&(1u<<i))seats[count++]=i;
+        if(!count)return NULL;
     }
 #endif
     int w=count==1?320:640,h=count>2?480:240;
