@@ -13,7 +13,7 @@ ap=argparse.ArgumentParser(description=__doc__)
 ap.add_argument('--exe',type=Path,required=True)
 ap.add_argument('--rom',type=Path,required=True)
 ap.add_argument('--out',type=Path,required=True)
-ap.add_argument('--stage',type=int,choices=range(19),default=2,help='Native campaign index before the final Wart stage')
+ap.add_argument('--stage',type=int,choices=range(20),default=2,help='Native campaign index; 19 checks the Hawkmouth boss passage to Wart')
 args=ap.parse_args();exe=args.exe.resolve();out=args.out.resolve();out.mkdir(parents=True,exist_ok=False)
 shutil.copytree(exe.parent/'mods/packages',out/'mods/packages')
 (out/'config.ini').write_text('[Audio]\nEnabled=1\nVolume=0\n[Video]\nFullscreen=0\n')
@@ -56,7 +56,10 @@ def wait_for(predicate,frames,label):
  while True:
   value=predicate()
   if value:return value
-  assert frame()<end,('Finite guest-frame scenario exhausted',label,world())
+  if frame()>=end:
+   w=world();observed['failed_gate']={'label':label,'world':w,'objects':{a['room']:objects(a['room']) for a in w['actors']}}
+   save('failed-gate')
+   raise AssertionError(('Finite guest-frame scenario exhausted',label,w))
   time.sleep(.001)
 def hold(player,name,frames=8):cmd('action',player=player,name=name,frames=frames)
 def room_byte(room,addr):return int(cmd('smb2_coop_room',room=room,addr=addr,len=1)['hex'],16)
@@ -104,6 +107,8 @@ table=(ROOT/'disasm/smb2/src/levels/level-data-pointers.asm').read_text().split(
 group=re.search(r'; Level '+re.escape(stage_name)+r'\s*\n(.*?)(?=\s*; Level|\Z)',table,re.S)[1]
 area_pointers=re.findall(r'\.db <(LevelData_\w+)',group)
 if args.stage not in (2,5,8,11,14,17):
+ gate=args.stage==19
+ hawk_key='HawkmouthBoss' if gate else 'HawkmouthLeft'
  placements={}
  for area,target in enumerate(area_pointers):
   if target!=f'LevelData_{stage_name.replace("-","_")}_Area{area}':continue
@@ -114,9 +119,9 @@ if args.stage not in (2,5,8,11,14,17):
   for line in source.read_text().splitlines():
    m=re.search(r'; Page ([0-9A-F]+)',line)
    if m:page=int(m[1],16)
-   m=re.search(r'enemy \$([0-9A-F]+), \$([0-9A-F]+), Enemy_(Birdo|CrystalBall|HawkmouthLeft)',line)
+   m=re.search(r'enemy \$([0-9A-F]+), \$([0-9A-F]+), Enemy_(Birdo|CrystalBall|HawkmouthLeft|HawkmouthBoss)',line)
    if m:nodes[m[3]]=(int(m[1],16)*16+(page*256 if horizontal else 0),int(m[2],16)*16+(0 if horizontal else page*240))
-  if 'CrystalBall' in nodes and 'HawkmouthLeft' in nodes:placements[area]=nodes
+  if 'CrystalBall' in nodes and hawk_key in nodes:placements[area]=nodes
  assert len(placements)==1,placements
  area,nodes=next(iter(placements.items()));anchor=nodes.get('Birdo',nodes['CrystalBall'])
  exit_horizontal='LevelDirection_Horizontal' in (folder/f'{stage_name}-area{area}.asm').read_text()
@@ -147,16 +152,49 @@ if args.stage not in (2,5,8,11,14,17):
  wait_for(lambda:room_byte(room,SYMBOLS['CrystalAndHawkmouthOpenSize'])>0,180,'native B crystal collection')
  observed['crystal_collected']=objects(room)
  assert not any(o['type']==0x44 and o['state']==1 for o in observed['crystal_collected'])
- hx,hy=nodes['HawkmouthLeft']
+ hx,hy=nodes[hawk_key]
  cmd('smb2_coop_actor',player=2,x=max(16,hx-64),y=hy,state=0,invulnerability=255)
- hawk=wait_for(lambda:next((o for o in objects(room) if o['type']==0x43 and o['state']==1),None),180,'authored exit Hawkmouth activation')
+ hawk=wait_for(lambda:next((o for o in objects(room) if o['type']==(0x2d if gate else 0x43) and o['state']==1),None),180,'authored exit Hawkmouth activation')
+ if gate:
+  cmd('menu',**{'open':True})
+  cmd('smb2_coop_object',room=room,slot=hawk['slot'],health=0)
+  observed['forced']['Hawkmouth_boss_health']=0
+  save('hawk-boss-phase-pending');cmd('menu',**{'open':False})
+  # Crystal collection starts a native stun interval. Defeat is processed only
+  # after that interval, then the boss animates its mouth to the entry phase.
+  # Do not position the player using a moving boss's earlier coordinates.
+  hawk=wait_for(lambda:next((o for o in objects(room) if o['slot']==hawk['slot'] and o['phase']==0x30),None),360,'native Hawkmouth boss opening after stun and defeat')
+  observed['hawk_boss_open']=hawk
  # Native Hawkmouth pauses its opening animation while any part is offscreen.
  # Approach it after collection before requiring the fully open native mouth.
- wait_for(lambda:room_byte(room,SYMBOLS['CrystalAndHawkmouthOpenSize'])==0x30,240,'native Hawkmouth opening after approach')
+ if not gate:wait_for(lambda:room_byte(room,SYMBOLS['CrystalAndHawkmouthOpenSize'])==0x30,240,'native Hawkmouth opening after approach')
  wait_for(lambda:world()['actors'][3]['fallen'],360,'native individual fall')
  cmd('menu',**{'open':True})
- cmd('smb2_coop_actor',player=2,x=hawk['x']+8,y=hawk['y']+16,state=0,invulnerability=255)
+ # This boss's native entry hitbox is narrower than the ordinary exit mouth.
+ cmd('smb2_coop_actor',player=2,x=hawk['x']+(0 if gate else 8),y=hawk['y']+16,state=0,invulnerability=255)
  save('hawk-entry-pending');cmd('menu',**{'open':False})
+ if gate:
+  wait_for(lambda:world()['actors'][1]['area']==5,360,'native Hawkmouth boss passage to Wart')
+  observed['first_gate_passage']=world()
+  assert not observed['first_gate_passage']['progressing'],observed['first_gate_passage']
+  assert all(observed['first_gate_passage']['actors'][p]['room']==observed['spawn']['actors'][p]['room'] for p in (0,2,3)),observed['first_gate_passage']
+  save('hawk-boss-first-passage')
+  assert cmd('smb2_coop_objects',room=room)['hawkmouth_cleared']==1
+  hawk=next(o for o in objects(room) if o['type']==0x2d and o['state']==1)
+  observed['cached_hawk']=hawk
+  cmd('menu',**{'open':True})
+  cmd('smb2_coop_actor',player=3,area=area,x=hawk['x'],y=hawk['y']+16,state=0,invulnerability=255)
+  assert not any(o['type']==0x44 and o['state']==1 for o in objects(room)),'The shared crystal must stay consumed'
+  save('hawk-boss-cached-passage-pending')
+  cmd('load_state',path=str(out/'hawk-boss-cached-passage-pending.cycstate'))
+  assert cmd('smb2_coop_objects',room=room)['hawkmouth_cleared']==1,'Cleared passage must survive current-build load'
+  cmd('menu',**{'open':False})
+  wait_for(lambda:world()['actors'][2]['area']==5,360,'cached defeated Hawkmouth boss passage for another player')
+  observed['second_gate_passage']=world()
+  assert not observed['second_gate_passage']['progressing'] and observed['second_gate_passage']['actors'][1]['room']==observed['second_gate_passage']['actors'][2]['room'],observed['second_gate_passage']
+  (out/'passed.json').write_text(json.dumps({'passed':True,'stage':19,'forced_boss_health':0,'scope':'actual native crystal collection, boss phase, first independent Wart passage and cached passage without a second fight'},indent=2))
+  print('PASS native Hawkmouth boss phase, independent Wart passage and shared cleared gate reuse',flush=True)
+  close();atexit.unregister(close);raise SystemExit(0)
  finish_stage('Birdo/crystal/Hawkmouth' if 'Birdo' in nodes else 'crystal/Hawkmouth')
  close();atexit.unregister(close);raise SystemExit(0)
 boss_types={'Mouser':0x1d,'Tryclyde':0x1f,'Fryguy':0x2a,'Clawgrip':0x21}

@@ -25,7 +25,7 @@
 #define PREFIX "super-mario-bros-2.coop."
 #define MAX_ROOMS 64
 #define OBJECTS 127 /* Object/player collision indices must stay below signed $80. */
-#define WORLD_VERSION 14
+#define WORLD_VERSION 15
 #define OBJECT_ENUM(n) O_##n,
 enum {SMB2_OBJECT_FIELDS(OBJECT_ENUM) OBJECT_FIELDS};
 #define OBJECT_ADDRESS(n) SMB2_##n,
@@ -82,6 +82,7 @@ typedef struct {
     uint32_t phanto_step[OBJECTS];
     uint32_t object_updates[OBJECTS];
     uint8_t sound[6]; /* Original gameplay requests, consumed once each video frame. */
+    uint8_t hawkmouth_cleared; /* The room's native boss passage was entered. */
     Packet object[OBJECTS];
 } Room;
 typedef struct {
@@ -1007,6 +1008,16 @@ static int object_entry(uint16_t address) {
     if(OBJ(ObjectType,slot)==0x42||OBJ(ObjectType,slot)==0x43||OBJ(ObjectType,slot)==0x2d) {
         unsigned entrant=world.room[index].exit_owner[slot];
         if(entrant&&entrant<=world.count&&world.actor[entrant-1].room==index&&!world.actor[entrant-1].fallen)seat=entrant-1;
+        else if(type==0x2d&&r->hawkmouth_cleared) {
+            /* The original campaign discards this room after one entrant.
+             * Keep its cleared mouth available to later teammates. The native
+             * contact, swallowing, closing and destination handlers still run
+             * for each entrant, with their original animation timing. */
+            r->exit_owner[slot]=0;
+            SET_OBJ(EnemyArray_480,slot,0x30);
+            SET_OBJ(EnemyArray_B1,slot,0);
+            SET_OBJ(ObjectTimer2,slot,0xff);
+        }
     }
     if(type==0x17&&r->phanto_key[slot])r->phanto_step[slot]=world.steps;
     ++world.room[index].object_updates[slot];
@@ -1044,6 +1055,8 @@ static void object_return(void) {
     if((OBJ(ObjectType,slot)==0x42||OBJ(ObjectType,slot)==0x43||OBJ(ObjectType,slot)==0x2d)&&
        a->data[P_PlayerState]==6&&!world.room[object_context.room].exit_owner[slot])
         world.room[object_context.room].exit_owner[slot]=(uint8_t)(seat+1);
+    if(OBJ(ObjectType,slot)==0x2d&&a->data[P_PlayerState]==6)
+        world.room[object_context.room].hawkmouth_cleared=1;
     Packet *packet=&world.room[object_context.room].object[slot];
     int x=OBJ(ObjectXHi,slot)*256+OBJ(ObjectXLo,slot);
     int y=(int16_t)(OBJ(ObjectYHi,slot)*256+OBJ(ObjectYLo,slot));
@@ -1219,10 +1232,11 @@ static void capture_exit_page(unsigned seat) {
     for(unsigned s=0;s<OBJECTS;++s) {
         unsigned type=room_object(r,O_ObjectType,s);
         if(r->exit_owner[s]!=seat+1||!room_object(r,O_EnemyState,s)||
-           (type!=0x42&&type!=0x43&&type!=0x2d))continue;
+           (type!=0x42&&type!=0x43))continue;
         /* Swallowing can move a character across a page boundary. The
          * authored destination belongs to the Hawkmouth which claimed the
-         * exit, not that character's subsequent animation position. */
+         * exit, not that character's subsequent animation position. The boss
+         * mouth supplies its own fixed page after DoAreaReset; preserve it. */
         unsigned page=room_object(r,O_ObjectXHi,s);
         if(!r->ram[SMB2_IsHorizontalLevel])page=(room_object(r,O_ObjectYHi,s)*256+room_object(r,O_ObjectYLo,s))/240;
         a->exit_page=(uint8_t)page;a->exit_page_valid=1;return;
@@ -1658,20 +1672,23 @@ void smb2_coop_play_object_cheat(int id,const char *line) {
 void smb2_coop_play_objects_debug(int id,const char *line) {
     long index=-1;cyc_tcp_long(line,"room",&index);
     if(index<0||index>=world.rooms){cyc_tcp_err(id,"invalid co-op room");return;}
-    const Room *r=&world.room[index];char *fields=malloc(32768);if(!fields){cyc_tcp_err(id,"out of memory");return;}
-    size_t n=(size_t)snprintf(fields,32768,"\"room\":%ld,\"capacity\":%u,\"objects\":[",index,OBJECTS);
+    enum {CAP=65536};
+    const Room *r=&world.room[index];char *fields=malloc(CAP);if(!fields){cyc_tcp_err(id,"out of memory");return;}
+    size_t n=(size_t)snprintf(fields,CAP,"\"room\":%ld,\"capacity\":%u,\"hawkmouth_cleared\":%u,\"objects\":[",index,OBJECTS,r->hawkmouth_cleared);
     unsigned count=0;
     for(unsigned s=0;s<OBJECTS;++s) {
         unsigned state=room_object(r,O_EnemyState,s);if(!state)continue;
         int x=room_object(r,O_ObjectXHi,s)*256+room_object(r,O_ObjectXLo,s);
         int y=(int16_t)(room_object(r,O_ObjectYHi,s)*256+room_object(r,O_ObjectYLo,s));
-        n+=(size_t)snprintf(fields+n,32768-n,"%s{\"slot\":%u,\"state\":%u,\"type\":%u,\"source\":%u,\"x\":%d,\"y\":%d,\"carried\":%u,\"health\":%u,\"door_owner\":%u,\"updates\":%u,\"sprites\":%u,\"friendly\":%u,\"projectile\":%u,\"timer\":%u,\"key\":%u,\"pursuing\":%u,\"target\":%u,\"activation\":%u}",
+        n+=(size_t)snprintf(fields+n,CAP-n,"%s{\"slot\":%u,\"state\":%u,\"type\":%u,\"source\":%u,\"x\":%d,\"y\":%d,\"carried\":%u,\"health\":%u,\"door_owner\":%u,\"updates\":%u,\"sprites\":%u,\"friendly\":%u,\"projectile\":%u,\"timer\":%u,\"key\":%u,\"pursuing\":%u,\"target\":%u,\"activation\":%u,\"phase\":%u,\"phase_timer\":%u,\"phase_mode\":%u,\"exit_owner\":%u,\"collision\":%u}",
             count++?",":"",s,state,room_object(r,O_ObjectType,s),room_object(r,O_EnemyRawDataOffset,s),x,y,
             room_object(r,O_ObjectBeingCarriedTimer,s),room_object(r,O_EnemyHP,s),r->door_owner[s],r->object_updates[s],r->object[s].count,
             r->friendly[s],room_object(r,O_ObjectProjectileTimer,s),room_object(r,O_ObjectTimer1,s),
-            r->key_id[s],r->phanto_key[s],r->phanto_owner[s],r->phanto_timer[s]);
+            r->key_id[s],r->phanto_key[s],r->phanto_owner[s],r->phanto_timer[s],
+            room_object(r,O_EnemyArray_480,s),room_object(r,O_ObjectTimer2,s),room_object(r,O_EnemyArray_B1,s),r->exit_owner[s],room_object(r,O_EnemyCollision,s));
+        if(n>=CAP){free(fields);cyc_tcp_err(id,"object diagnostics exceed the buffer");return;}
     }
-    snprintf(fields+n,32768-n,"]");cyc_tcp_ok(id,fields);free(fields);
+    snprintf(fields+n,CAP-n,"]");cyc_tcp_ok(id,fields);free(fields);
 }
 static int save(uint8_t *out,int cap) {
     size_t at=offsetof(World,room),prefix=offsetof(Room,object);
@@ -1787,7 +1804,7 @@ static int validate(const uint8_t *in,int length) {
     if(ok) {
         for(unsigned r=0;ok&&r<v->rooms;++r) {
             if(v->room[r].ram[SMB2_CurrentLevelPages]>=10||v->room[r].ram[SMB2_IsHorizontalLevel]>1||
-               v->room[r].subarea>2||v->room[r].parent>v->rooms||
+               v->room[r].subarea>2||v->room[r].parent>v->rooms||v->room[r].hawkmouth_cleared>1||
                (v->room[r].subarea&&(!v->room[r].parent||v->room[v->room[r].parent-1].subarea||
                  v->room[v->room[r].parent-1].level!=v->room[r].level||v->room[r].origin_x<0||v->room[r].origin_x>2559||
                  v->room[r].origin_y<0||v->room[r].origin_y>2559)))ok=false;
