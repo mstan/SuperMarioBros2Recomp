@@ -37,6 +37,7 @@ parser.add_argument('--subspace-peer',choices=('separate','overlap'),help='P3 vi
 parser.add_argument('--jar',type=int,choices=(1,2,3,4),help='Enter an authored pointer jar and use the native above-top return')
 parser.add_argument('--jar-generic',action='store_true',help='Use the authored one-screen regular jar instead of a pointer jar')
 parser.add_argument('--jar-peer',action='store_true',help='A second player shares the jar, returns later, then checks cached re-entry; use --jar 1 or 2')
+parser.add_argument('--key',action='store_true',help='Use native B pickup of the authored jar key and verify its unique cross-room Phanto; use --jar 2 --jar-peer')
 parser.add_argument('--teammates',type=int,choices=(1,2,3,4),help='Stand on, lift, carry and throw another real character using native B input')
 parser.add_argument('--teammate-door',action='store_true',help='Carry the teammate through an original door before throwing; use --teammates')
 parser.add_argument('--teammate-death',choices=('carrier','passenger'),help='Force one native dying state while carrying, then check release and individual waiting')
@@ -61,6 +62,7 @@ assert not(args.warp and (args.progress or rooms_mode or deaths_mode)),'Use a se
 assert not(args.race and args.progress not in (2,4)),'The race uses --progress 2 or 4'
 assert not(args.subspace_peer and args.subspace!=2),'The Subspace peer case uses --subspace 2'
 assert not(args.jar_peer and args.jar not in (1,2)),'The jar peer case uses --jar 1 or 2'
+assert not(args.key and (args.jar!=2 or not args.jar_peer or args.jar_generic)),'The key case uses --jar 2 --jar-peer'
 assert not(args.teammate_door and not args.teammates),'The carried-door case uses --teammates'
 assert not(args.teammate_death and (not args.teammates or args.teammate_door)),'The carried death case uses --teammates without a door'
 assert not(args.carried_subspace and (args.subspace!=2 or args.subspace_peer)),'The carried Subspace case uses --subspace 2 alone'
@@ -99,6 +101,7 @@ if args.jar:
     with timeline.open('a') as f:
         f.write(f'1470 {jar_prefix}DOWN\n1480 {jar_prefix}-\n')
         if args.jar_peer:f.write(f'1530 {jar_peer}:DOWN\n1540 {jar_peer}:-\n1930 {jar_prefix}DOWN\n1940 {jar_prefix}-\n')
+        if args.key:f.write('1570 2:B\n1578 2:-\n1870 2:B\n1878 2:-\n1950 3:B\n1958 3:-\n2070 3:UP\n2078 3:-\n2230 UP\n2238 -\n')
 if args.teammates:
     prefix='' if args.teammates==1 else f'{args.teammates}:'
     with timeline.open('a') as f:
@@ -133,7 +136,7 @@ seq=0
 
 def door_offsets(terrain):
     # Dark doorways have two identical tiles; enter through the lower one.
-    return [i for i,t in enumerate(terrain) if t in (0x51,0x52,0x83) and
+    return [i for i,t in enumerate(terrain) if t in (0x50,0x51,0x52,0x83) and
             not(t==0x83 and i+16<len(terrain) and terrain[i+16]==0x83)]
 
 def door_to(terrain,pointers,area):
@@ -170,6 +173,8 @@ last_protected=0
 while p.poll() is None:
     state=request('state')
     frame=state['frame']
+    if args.key and frame>=1650:
+        assert request('read_ram',addr=0x4fb,len=2)['hex']=='0000','Key/Phanto processing must not alter mushroom-consumption flags'
     if args.teammates or args.carried_subspace:
         linked=request('smb2_coop_world')
         assert linked['failures']==0,linked
@@ -314,6 +319,19 @@ while p.poll() is None:
             authored=[o['source'] for o in observed['jar_objects']['objects'] if o['source']<128]
             assert authored and len(authored)==len(set(authored)),observed['jar_objects']
             if not args.jar_generic:assert len([o for o in observed['jar_objects']['objects'] if o['type']==0x3d])==1
+        if args.key and frame>=1560 and 'key_setup' not in observed:
+            w=request('smb2_coop_world')
+            key_room=w['actors'][1]['room']
+            key=next(o for o in request('smb2_coop_objects',room=key_room)['objects'] if o['type']==0x3d)
+            observed['key_setup']={'world':w,'key':key}
+            request('smb2_coop_actor',player=2,x=key['x'],y=key['y']-32)
+        if args.key and frame>=1640 and 'key_picked' not in observed:
+            observed['key_picked']=request('smb2_coop_world')
+            a=observed['key_picked']['actors'][1]
+            assert a['holding'],observed['key_picked']
+            key=next(o for o in request('smb2_coop_objects',room=a['room'])['objects'] if o['slot']==a['carried'])
+            assert key['type']==0x3d and key['carried'],key
+            request('save_state',path=str(out/'key-carried.cycstate'))
         if frame>=1650 and 'jar_leaving' not in observed:
             observed['jar_leaving']=request('smb2_coop_world')
             jar_exit_checkpoint(args.jar,'jar-leaving.cycstate')
@@ -322,6 +340,17 @@ while p.poll() is None:
             actor=observed['jar_return']['actors'][args.jar-1]
             assert actor['room']==source and actor['area']==0 and actor['x']==jar_x and abs(actor['y']-jar_y)<=16,observed['jar_return']
             assert observed['jar_return']['failures']==0,observed['jar_return']
+            if args.key:
+                rooms=[request('smb2_coop_objects',room=r) for r in range(observed['jar_return']['rooms'])]
+                observed['key_cross_rooms']=rooms
+                keys=[(r['room'],o) for r in rooms for o in r['objects'] if o['type']==0x3d and o['state']==1]
+                ghosts=[(r['room'],o) for r in rooms for o in r['objects'] if o['type']==0x17 and o['state']==1]
+                assert len(keys)==1 and keys[0][0]==actor['room'] and actor['holding'],(actor,keys)
+                assert len(ghosts)==1 and ghosts[0][0]==actor['room'],(actor,ghosts)
+                key_id=keys[0][1]['key']
+                assert key_id and ghosts[0][1]['pursuing']==key_id and ghosts[0][1]['target']==2,ghosts
+                earlier=next(o for o in observed['jar_objects']['objects'] if o['type']==0x17)
+                assert 0<ghosts[0][1]['updates']-earlier['updates']<=observed['jar_return']['steps']-observed['shared_jar']['steps']+1
             if args.jar_peer:
                 assert observed['jar_return']['actors'][jar_peer-1]['room']==jar_room,observed['jar_return']
                 request('save_state',path=str(out/'jar-separated.cycstate'))
@@ -334,6 +363,34 @@ while p.poll() is None:
             actor=observed['peer_return']['actors'][jar_peer-1]
             assert actor['room']==source and actor['x']==jar_x and abs(actor['y']-jar_y)<=16,observed['peer_return']
             request('smb2_coop_actor',player=args.jar,x=jar_x,y=jar_y)
+        if args.key and frame>=1890 and 'key_thrown' not in observed:
+            observed['key_thrown']=request('smb2_coop_world')
+            assert not observed['key_thrown']['actors'][1]['holding'],observed['key_thrown']
+            request('smb2_coop_actor',player=2,x=jar_x-64,y=jar_y)
+        if args.key and frame>=1920 and 'handoff_setup' not in observed:
+            objects=request('smb2_coop_objects',room=source)['objects']
+            key=next(o for o in objects if o['key']==key_id and o['type']==0x3d and o['state']==1)
+            request('smb2_coop_actor',player=3,x=key['x'],y=key['y']-32)
+            observed['handoff_setup']={'world':request('smb2_coop_world'),'key':key}
+        if args.key and frame>=1925 and 'empty_jar_reentry' not in observed:
+            request('smb2_coop_actor',player=2,x=jar_x,y=jar_y)
+            observed['empty_jar_reentry']=request('smb2_coop_world')
+        if args.key and frame>=2000 and 'key_handoff' not in observed:
+            observed['key_handoff']=request('smb2_coop_world')
+            a=observed['key_handoff']['actors'][2]
+            assert a['holding'] and a['room']==source,observed['key_handoff']
+            objects=request('smb2_coop_objects',room=source)['objects']
+            key=next(o for o in objects if o['slot']==a['carried'])
+            ghost=next(o for o in objects if o['pursuing']==key_id and o['type']==0x17)
+            assert key['key']==key_id and ghost['target']==3,(key,ghost)
+            observed['handoff_ghost']=ghost
+            request('smb2_coop_actor',player=4,x=ghost['x'],y=ghost['y'])
+            request('save_state',path=str(out/'key-handoff.cycstate'))
+        if args.key and frame>=2015 and 'ghost_target' not in observed:
+            objects=request('smb2_coop_objects',room=source)['objects']
+            ghost=next(o for o in objects if o['pursuing']==key_id and o['type']==0x17)
+            observed['ghost_target']=ghost
+            assert ghost['target']==3 and ghost['updates']>observed['handoff_ghost']['updates'],ghost
         if args.jar_peer and frame>=2030 and 'jar_reentry' not in observed:
             observed['jar_reentry']=request('smb2_coop_world')
             assert observed['jar_reentry']['actors'][args.jar-1]['room']==jar_room,observed['jar_reentry']
@@ -341,8 +398,43 @@ while p.poll() is None:
             observed['jar_reentry_objects']=objects
             authored=[o['source'] for o in objects['objects'] if o['source']<128]
             assert len(authored)==len(set(authored)),objects
-            if not args.jar_generic:assert len([o for o in objects['objects'] if o['type']==0x3d])==1
+            if not args.jar_generic:assert len([o for o in objects['objects'] if o['type']==0x3d])==(0 if args.key else 1)
             request('save_state',path=str(out/'jar-reentered.cycstate'))
+            if not args.key:break
+            assert not any(o['type']==0x17 for o in objects['objects']),objects
+            terrain=bytes.fromhex(request('smb2_coop_room',room=source,addr=0x6000,len=2400)['hex'])
+            locks=[i for i,t in enumerate(terrain) if t==0x50]
+            if not locks:
+                # This level's authored lock is in its interior area.
+                request('smb2_coop_actor',player=3,area=1)
+                lock_room=request('smb2_coop_world')['actors'][2]['room']
+                terrain=bytes.fromhex(request('smb2_coop_room',room=lock_room,addr=0x6000,len=2400)['hex'])
+                locks=[i for i,t in enumerate(terrain) if t==0x50]
+            else:lock_room=source
+            observed['lock_tiles']=locks
+            assert locks,'No authored locked door in the checked areas'
+            lock=locks[0];lx=(lock//240)*256+(lock%16)*16;ly=((lock%240)//16)*16-16
+            request('menu',**{'open':True})
+            request('smb2_coop_actor',player=3,x=lx,y=ly)
+            observed['key_lock_setup']=request('smb2_coop_world')
+            request('save_state',path=str(out/'key-lock-pending.cycstate'))
+            request('menu',**{'open':False})
+        if args.key and frame>=2180 and 'key_unlocked' not in observed:
+            observed['key_unlocked']=request('smb2_coop_world')
+            a=observed['key_unlocked']['actors'][2]
+            assert a['room']!=lock_room and not a['holding'] and observed['key_unlocked']['key_used']==1,observed['key_unlocked']
+            assert int(request('smb2_coop_room',room=lock_room,addr=0x6000+lock,len=1)['hex'],16)==0x83
+            rooms=[request('smb2_coop_objects',room=r) for r in range(observed['key_unlocked']['rooms'])]
+            assert not any(o['type']==0x3d and o['state']==1 for r in rooms for o in r['objects']),rooms
+            assert observed['key_unlocked']['failures']==0,observed['key_unlocked']
+            request('screenshot',layer='picture',path=str(out/'key-unlocked.png'))
+            request('smb2_coop_actor',player=1,x=lx,y=ly)
+            request('save_state',path=str(out/'key-unlocked.cycstate'))
+        if args.key and frame>=2350 and 'shared_unlock' not in observed:
+            observed['shared_unlock']=request('smb2_coop_world')
+            one=observed['shared_unlock']['actors'][0];three=observed['shared_unlock']['actors'][2]
+            assert one['room']==three['room']!=lock_room and not one['holding'],observed['shared_unlock']
+            assert observed['shared_unlock']['key_used']==1 and not observed['shared_unlock']['failures'],observed['shared_unlock']
             break
     if args.subspace:
         seat=args.subspace
@@ -782,7 +874,10 @@ print('PASS: four native actors, P2-only horizontal movement and P3-only jump',f
 if args.teammates:print('PASS: carried native death releases teammate; only the fallen seat waits and no team stock is spent' if args.teammate_death else 'PASS: native stand, B-button lift/carry/throw of a real teammate; carried save/load; no teammate health loss',flush=True)
 if args.jar:
     print('PASS: authored jar entry and native above-top return keep other seats in their own room',flush=True)
-    if args.jar_peer:print('PASS: shared jar objects, staggered independent returns and cached re-entry without a duplicate key or authored actor',flush=True)
+    if args.jar_peer and not args.key:print('PASS: shared jar objects, staggered independent returns and cached re-entry without a duplicate key or authored actor',flush=True)
+if args.key:
+    assert 'shared_unlock' in observed,'Another player must use the opened door without a key'
+    print('PASS: native key pickup/throw/handoff, original Phanto follows actual holder, cached jar stays consumed, and native unlock consumes one key for all players',flush=True)
 if args.subspace:
     assert observed['subspace_return']['actors'][args.subspace-1]['return_room']==0
     print('PASS: carried teammate follows the native Subspace door, releases, and retains its independent timed return' if args.carried_subspace else 'PASS: native potion/door Subspace entry and timed independent return; mushroom handler upgrades/heals living and fallen teammates',flush=True)
