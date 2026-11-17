@@ -25,7 +25,7 @@
 #define PREFIX "super-mario-bros-2.coop."
 #define MAX_ROOMS 64
 #define OBJECTS 127 /* Object/player collision indices must stay below signed $80. */
-#define WORLD_VERSION 15
+#define WORLD_VERSION 16
 #define OBJECT_ENUM(n) O_##n,
 enum {SMB2_OBJECT_FIELDS(OBJECT_ENUM) OBJECT_FIELDS};
 #define OBJECT_ADDRESS(n) SMB2_##n,
@@ -76,6 +76,7 @@ typedef struct {
     uint8_t extra[OBJECTS-9][OBJECT_FIELDS];
     uint8_t door_owner[OBJECTS]; /* One native animation belongs to one entrant. */
     uint8_t exit_owner[OBJECTS];
+    uint8_t carpet_rider[OBJECTS];
     uint8_t passenger[OBJECTS], friendly[OBJECTS];
     uint16_t key_id[OBJECTS], phanto_key[OBJECTS];
     uint8_t phanto_timer[OBJECTS], phanto_owner[OBJECTS];
@@ -137,6 +138,7 @@ static int memory_room(void) {
     return world.primary_binding?world.actor[0].room:-1;
 }
 static void item_tags(Room *r,unsigned slot,unsigned field,uint8_t value) {
+    if((field==O_EnemyState&&!value)||(field==O_ObjectType&&value!=0x41))r->carpet_rider[slot]=0;
     if((field==O_EnemyState&&!value)||(field==O_ObjectType&&value!=0x3d))r->key_id[slot]=0;
     if((field==O_EnemyState&&!value)||(field==O_ObjectType&&value!=0x17)) {
         r->phanto_key[slot]=0;r->phanto_timer[slot]=r->phanto_owner[slot]=0;r->phanto_step[slot]=UINT32_MAX;
@@ -891,6 +893,8 @@ static int player_contacts(uint16_t address) {
     uint8_t held=ram()[SMB2_Player1JoypadHeld],pressed=ram()[SMB2_Player1JoypadPress];
     CycModRegs returned=incoming;returned.x=(uint8_t)slot;
     returned.p=(uint8_t)((returned.p&~0x82)|(slot?0:2));
+    bool carpet=OBJ(ObjectType,slot)==0x41;
+    uint8_t carpet_contacts[4]={0},carpet_base=OBJ(EnemyCollision,slot)&(uint8_t)~0x60;
     contacts_active=true;
     /* Only the native player tail repeats. AI, motion, timers, NPC collisions
      * and rendering stay in the one original object update. */
@@ -910,7 +914,14 @@ static int player_contacts(uint16_t address) {
         object_context.seat=(uint8_t)p;
         uint8_t cap=a->data[P_PlayerMaxHealth];
         CycModRegs regs=incoming;
+        /* A carpet's on-top/inside flags belong to the tested player. Without
+         * this reset a later contact inherits the previous player's landing. */
+        if(carpet)SET_OBJ(EnemyCollision,slot,carpet_base);
         bool ok=call(SMB2_CheckObjectCollision_Loop,&regs);
+        if(carpet) {
+            carpet_contacts[p]=OBJ(EnemyCollision,slot)&0x60;
+            carpet_base=OBJ(EnemyCollision,slot)&(uint8_t)~0x60;
+        }
         pull(a);
         if(a->data[P_PlayerMaxHealth]>cap)share_health_upgrade(a);
         if(p==object_context.anchor)memcpy(object_context.previous.data,a->data,PLAYER_BYTES);
@@ -920,6 +931,24 @@ static int player_contacts(uint16_t address) {
             held=ram()[SMB2_Player1JoypadHeld];pressed=ram()[SMB2_Player1JoypadPress];returned=regs;
         }
         if(!ok)break;
+    }
+    if(carpet) {
+        Room *r=&world.room[index];unsigned rider=r->carpet_rider[slot];
+        if(!rider||rider>world.count||!(carpet_contacts[rider-1]&0x20)) {
+            if(rider&&rider<=world.count) {
+                world.actor[rider-1].data[P_PlayerRidingCarpet]=0;
+                if(rider-1==object_context.anchor)object_context.previous.data[P_PlayerRidingCarpet]=0;
+            }
+            rider=0;
+            for(unsigned p=0;p<world.count;++p)if(carpet_contacts[p]&0x20) {
+                bool already_riding=false;
+                for(unsigned other=0;other<OBJECTS;++other)
+                    if(other!=slot&&r->carpet_rider[other]==p+1){already_riding=true;break;}
+                if(!already_riding){rider=p+1;break;}
+            }
+        }
+        r->carpet_rider[slot]=(uint8_t)rider;
+        SET_OBJ(EnemyCollision,slot,carpet_base|(rider?carpet_contacts[rider-1]:0));
     }
     contacts_active=false;object_context.seat=(uint8_t)bound;
     push(original);push_camera(original);
@@ -1004,6 +1033,11 @@ static int object_entry(uint16_t address) {
         }
         if(entrant&&entrant<=world.count&&world.actor[entrant-1].room==index&&
            !world.actor[entrant-1].fallen&&(world.room[index].subarea||world.actor[entrant-1].data[P_DoorAnimationTimer]))seat=entrant-1;
+    }
+    if(type==0x41) {
+        unsigned rider=r->carpet_rider[slot];
+        if(rider&&rider<=world.count&&world.actor[rider-1].room==index&&!world.actor[rider-1].fallen)seat=rider-1;
+        else r->carpet_rider[slot]=0;
     }
     if(OBJ(ObjectType,slot)==0x42||OBJ(ObjectType,slot)==0x43||OBJ(ObjectType,slot)==0x2d) {
         unsigned entrant=world.room[index].exit_owner[slot];
@@ -1639,14 +1673,17 @@ void smb2_coop_play_object_cheat(int id,const char *line) {
 #ifdef NESRECOMP_NET
     if(nes_netplay_active()){cyc_tcp_err(id,"offline qualification only");return;}
 #endif
-    long room=-1,slot=-1,hp=0,state=0,carrier=0;
+    long room=-1,slot=-1,hp=0,state=0,carrier=0,stun=0,x=0,y=0;
     cyc_tcp_long(line,"room",&room);cyc_tcp_long(line,"slot",&slot);
     bool has_hp=cyc_tcp_long(line,"health",&hp),has_state=cyc_tcp_long(line,"state",&state);
     bool has_carrier=cyc_tcp_long(line,"carry_by",&carrier);
+    bool has_stun=cyc_tcp_long(line,"stun",&stun);
+    bool has_x=cyc_tcp_long(line,"x",&x),has_y=cyc_tcp_long(line,"y",&y);
     bool damage=false;cyc_tcp_bool(line,"damage",&damage);
     if(!world.started||world.progressing||world.team_retry||!ram()[SMB2_AreaInitialized]||room<0||room>=world.rooms||slot<0||slot>=OBJECTS||
        (has_hp&&(hp<0||hp>255))||(has_state&&(state<0||state>7))||
-       (has_carrier&&(carrier<1||carrier>world.count))) {cyc_tcp_err(id,"invalid native object adjustment");return;}
+       (has_carrier&&(carrier<1||carrier>world.count))||(has_stun&&(stun<0||stun>255))||
+       (has_x&&(x<0||x>2815))||(has_y&&(y< -256||y>2559))) {cyc_tcp_err(id,"invalid native object adjustment");return;}
     if(has_carrier) {
         Actor *a=&world.actor[carrier-1];
         if(a->fallen||a->room!=room||a->data[P_HoldingItem]||!room_object(&world.room[room],O_EnemyState,(unsigned)slot)) {
@@ -1659,6 +1696,15 @@ void smb2_coop_play_object_cheat(int id,const char *line) {
         if(carrier==1) {poke(SMB2_HoldingItem,1);poke(SMB2_ObjectBeingCarriedIndex,slot);}
     }
     if(has_hp)room_object_set((unsigned)room,O_EnemyHP,(unsigned)slot,(uint8_t)hp);
+    if(has_stun)room_object_set((unsigned)room,O_ObjectStunTimer,(unsigned)slot,(uint8_t)stun);
+    if(has_x) {
+        room_object_set((unsigned)room,O_ObjectXHi,(unsigned)slot,(uint8_t)(x>>8));
+        room_object_set((unsigned)room,O_ObjectXLo,(unsigned)slot,(uint8_t)x);
+    }
+    if(has_y) {
+        room_object_set((unsigned)room,O_ObjectYHi,(unsigned)slot,(uint8_t)(y>>8));
+        room_object_set((unsigned)room,O_ObjectYLo,(unsigned)slot,(uint8_t)y);
+    }
     /* Force the hit prerequisite while retaining the original enemy's own
      * damaged/death/phase handler. This offline QA action is not a hit test. */
     if(damage)room_object_set((unsigned)room,O_EnemyCollision,(unsigned)slot,
@@ -1680,12 +1726,12 @@ void smb2_coop_play_objects_debug(int id,const char *line) {
         unsigned state=room_object(r,O_EnemyState,s);if(!state)continue;
         int x=room_object(r,O_ObjectXHi,s)*256+room_object(r,O_ObjectXLo,s);
         int y=(int16_t)(room_object(r,O_ObjectYHi,s)*256+room_object(r,O_ObjectYLo,s));
-        n+=(size_t)snprintf(fields+n,CAP-n,"%s{\"slot\":%u,\"state\":%u,\"type\":%u,\"source\":%u,\"x\":%d,\"y\":%d,\"carried\":%u,\"health\":%u,\"door_owner\":%u,\"updates\":%u,\"sprites\":%u,\"friendly\":%u,\"projectile\":%u,\"timer\":%u,\"key\":%u,\"pursuing\":%u,\"target\":%u,\"activation\":%u,\"phase\":%u,\"phase_timer\":%u,\"phase_mode\":%u,\"exit_owner\":%u,\"collision\":%u}",
+        n+=(size_t)snprintf(fields+n,CAP-n,"%s{\"slot\":%u,\"state\":%u,\"type\":%u,\"source\":%u,\"x\":%d,\"y\":%d,\"carried\":%u,\"health\":%u,\"door_owner\":%u,\"updates\":%u,\"sprites\":%u,\"friendly\":%u,\"projectile\":%u,\"timer\":%u,\"key\":%u,\"pursuing\":%u,\"target\":%u,\"activation\":%u,\"phase\":%u,\"phase_timer\":%u,\"phase_mode\":%u,\"exit_owner\":%u,\"collision\":%u,\"rider\":%u}",
             count++?",":"",s,state,room_object(r,O_ObjectType,s),room_object(r,O_EnemyRawDataOffset,s),x,y,
             room_object(r,O_ObjectBeingCarriedTimer,s),room_object(r,O_EnemyHP,s),r->door_owner[s],r->object_updates[s],r->object[s].count,
             r->friendly[s],room_object(r,O_ObjectProjectileTimer,s),room_object(r,O_ObjectTimer1,s),
             r->key_id[s],r->phanto_key[s],r->phanto_owner[s],r->phanto_timer[s],
-            room_object(r,O_EnemyArray_480,s),room_object(r,O_ObjectTimer2,s),room_object(r,O_EnemyArray_B1,s),r->exit_owner[s],room_object(r,O_EnemyCollision,s));
+            room_object(r,O_EnemyArray_480,s),room_object(r,O_ObjectTimer2,s),room_object(r,O_EnemyArray_B1,s),r->exit_owner[s],room_object(r,O_EnemyCollision,s),r->carpet_rider[s]);
         if(n>=CAP){free(fields);cyc_tcp_err(id,"object diagnostics exceed the buffer");return;}
     }
     snprintf(fields+n,CAP-n,"]");cyc_tcp_ok(id,fields);free(fields);
@@ -1810,7 +1856,7 @@ static int validate(const uint8_t *in,int length) {
                  v->room[r].origin_y<0||v->room[r].origin_y>2559)))ok=false;
             for(unsigned i=0;ok&&i<OBJECTS;++i) {
                 if(v->room[r].object[i].count>64||v->room[r].door_owner[i]>v->count||v->room[r].exit_owner[i]>v->count||
-                   v->room[r].passenger[i]>v->count||v->room[r].friendly[i]>v->count)ok=false;
+                   v->room[r].passenger[i]>v->count||v->room[r].friendly[i]>v->count||v->room[r].carpet_rider[i]>v->count)ok=false;
                 uint16_t key=v->room[r].key_id[i],pursuing=v->room[r].phanto_key[i];
                 if(key) {
                     if(key>=v->next_key||(keys[key>>3]&(1u<<(key&7)))||
