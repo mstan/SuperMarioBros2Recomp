@@ -45,6 +45,7 @@ def main():
     wanted.update(('ApplyObjectPhysicsX','ApplyObjectPhysicsY','ApplyObjectPhysicsX_Bank1','ApplyObjectPhysicsY_Bank1'))
     wanted.update(('HorizontalLevel_CheckScroll','VerticalLevel_CheckScroll','RememberAreaInitialState'))
     wanted.add('CarryObject')
+    wanted.add('SetEnemyAttributes')
     wanted.update(('UpdateJoypads_Loop','StartGame','LevelAreaStartIndexes'))
     wanted.update(('LevelDataPointersLo','LevelDataPointersHi'))
     wanted.add('ResetAreaAndProcessGameMode')

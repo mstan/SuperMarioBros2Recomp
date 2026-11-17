@@ -477,12 +477,26 @@ static bool receive_carried(Actor *a,CycModRegs *regs) {
     world.room[a->room].friendly[slot]=a->transfer_owner;
     world.room[a->room].key_id[slot]=a->transfer_key;
     SET_OBJ(EnemyRawDataOffset,slot,0xff); /* Its original room retains consumption. */
-    SET_OBJ(ObjectBeingCarriedTimer,slot,1);
-    poke(SMB2_HoldingItem,1);poke(SMB2_ObjectBeingCarriedIndex,slot);
     poke(SMB2_ObjectCarriedOver,0);poke(0x12,slot);
     if(!bank(SMB2_CarryObject_BANK,regs))return false;
     regs->x=(uint8_t)slot;
-    if(!call(SMB2_CarryObject,regs))return false;
+    if(a->transfer[O_ObjectType]==0x38&&ram()[SMB2_TransitionType]==5) {
+        /* AreaInitialization_Rocket creates an arriving vehicle, rather than
+         * a held item in its takeoff phase. Use its original placement and
+         * phase stores in our free slot; the original rocket AI performs
+         * the flight, passenger drop and departure. */
+        SET_OBJ(ObjectBeingCarriedTimer,slot,0);
+        SET_OBJ(EnemyArray_B1,slot,0x38);SET_OBJ(EnemyArray_477,slot,0x38);
+        SET_OBJ(ObjectXHi,slot,0);SET_OBJ(ObjectYHi,slot,0);
+        SET_OBJ(ObjectXLo,slot,0x78);SET_OBJ(ObjectYLo,slot,0xe0);
+        SET_OBJ(ObjectYVelocity,slot,0xf0);
+        poke(SMB2_HoldingItem,0);poke(SMB2_PlayerInRocket,1);
+        if(!call(SMB2_SetEnemyAttributes,regs))return false;
+    } else {
+        SET_OBJ(ObjectBeingCarriedTimer,slot,1);
+        poke(SMB2_HoldingItem,1);poke(SMB2_ObjectBeingCarriedIndex,slot);
+        if(!call(SMB2_CarryObject,regs))return false;
+    }
     uint16_t key=a->transfer_key;
     a->transferring=0;a->transfer_key=0;memset(a->transfer,0,sizeof a->transfer);
     pull(a);
@@ -1040,6 +1054,11 @@ static int object_entry(uint16_t address) {
         if(rider&&rider<=world.count&&world.actor[rider-1].room==index&&!world.actor[rider-1].fallen)seat=rider-1;
         else r->carpet_rider[slot]=0;
     }
+    if(type==0x38&&r->friendly[slot]) {
+        unsigned rider=r->friendly[slot]-1;
+        if(rider<world.count&&world.actor[rider].room==index&&!world.actor[rider].fallen&&
+           world.actor[rider].data[P_PlayerInRocket])seat=rider;
+    }
     if(OBJ(ObjectType,slot)==0x42||OBJ(ObjectType,slot)==0x43||OBJ(ObjectType,slot)==0x2d) {
         unsigned entrant=world.room[index].exit_owner[slot];
         if(entrant&&entrant<=world.count&&world.actor[entrant-1].room==index&&!world.actor[entrant-1].fallen)seat=entrant-1;
@@ -1588,7 +1607,7 @@ void smb2_coop_play_debug(int id) {
     for(unsigned p=0;p<world.count;++p) {
         const Actor *a=&world.actor[p];
         const Room *r=&world.room[a->room];
-        n+=(size_t)snprintf(fields+n,sizeof fields-n,"%s{\"seat\":%u,\"character\":%u,\"room\":%u,\"level\":%u,\"area\":%u,\"subarea\":%u,\"return_room\":%u,\"x\":%d,\"y\":%d,\"state\":%u,\"health\":%u,\"max_health\":%u,\"buttons\":%u,\"lock\":%u,\"collision\":%u,\"transition\":%u,\"page\":%u,\"holding\":%u,\"carried\":%u,\"door_timer\":%u,\"subspace_timer\":%u,\"transferring\":%s,\"fallen\":%s}",p?",":"",p+1,a->data[P_CurrentCharacter],a->room,r->level,r->area,r->subarea,a->return_room,actor_x(a),actor_y(a),a->data[P_PlayerState],a->data[P_PlayerHealth],a->data[P_PlayerMaxHealth],a->previous,a->data[P_PlayerLock],a->data[P_PlayerCollision],a->data[P_TransitionType],a->data[P_CurrentLevelPage],a->data[P_HoldingItem],a->data[P_ObjectBeingCarriedIndex],a->data[P_DoorAnimationTimer],a->data[P_SubspaceTimer],a->transferring?"true":"false",a->fallen?"true":"false");
+        n+=(size_t)snprintf(fields+n,sizeof fields-n,"%s{\"seat\":%u,\"character\":%u,\"room\":%u,\"level\":%u,\"area\":%u,\"subarea\":%u,\"return_room\":%u,\"x\":%d,\"y\":%d,\"state\":%u,\"health\":%u,\"max_health\":%u,\"buttons\":%u,\"lock\":%u,\"collision\":%u,\"transition\":%u,\"page\":%u,\"holding\":%u,\"carried\":%u,\"rocket\":%u,\"door_timer\":%u,\"subspace_timer\":%u,\"transferring\":%s,\"fallen\":%s}",p?",":"",p+1,a->data[P_CurrentCharacter],a->room,r->level,r->area,r->subarea,a->return_room,actor_x(a),actor_y(a),a->data[P_PlayerState],a->data[P_PlayerHealth],a->data[P_PlayerMaxHealth],a->previous,a->data[P_PlayerLock],a->data[P_PlayerCollision],a->data[P_TransitionType],a->data[P_CurrentLevelPage],a->data[P_HoldingItem],a->data[P_ObjectBeingCarriedIndex],a->data[P_PlayerInRocket],a->data[P_DoorAnimationTimer],a->data[P_SubspaceTimer],a->transferring?"true":"false",a->fallen?"true":"false");
     }
     n+=(size_t)snprintf(fields+n,sizeof fields-n,"],\"links\":[");
     for(unsigned p=0;p<world.count;++p) {

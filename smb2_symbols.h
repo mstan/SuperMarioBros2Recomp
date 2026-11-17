@@ -636,6 +636,8 @@
 #define SMB2_ScreenSpriteClipping_Horizontal_BANK 1
 #define SMB2_SetAreaStartPage 0xF47C
 #define SMB2_SetAreaStartPage_BANK 7
+#define SMB2_SetEnemyAttributes 0x8441
+#define SMB2_SetEnemyAttributes_BANK 1
 #define SMB2_SetPlayerScreenPosition 0xF228
 #define SMB2_SetPlayerScreenPosition_BANK 7
 #define SMB2_StartGame 0xE3F9

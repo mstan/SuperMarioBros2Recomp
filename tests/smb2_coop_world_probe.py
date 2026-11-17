@@ -861,6 +861,16 @@ while p.poll() is None:
     if args.pool and frame>=1675 and 'during_p1_door' not in observed:
         observed['during_p1_door']=request('smb2_coop_world')
     if rooms_mode and frame>=(2220 if args.transfer else 1980 if pickup_mode else 1780) and 'reunited' not in observed:
+        if pickup_mode:
+            # Both native door returns can leave their players against the
+            # same left wall. Separate the observer so the object's position
+            # actually distinguishes its carrier from the room's anchor.
+            request('menu',**{'open':True})
+            carrier=request('smb2_coop_world')['actors'][1]
+            request('smb2_coop_actor',player=1,x=carrier['x']+64,y=carrier['y'],invulnerability=255)
+            prior=request('state')['frame']
+            request('menu',**{'open':False})
+            while request('state')['frame']<prior+4:time.sleep(.001)
         observed['reunited']=request('smb2_coop_world')
         request('screenshot',layer='picture',path=str(out/'reunited.png'))
         request('save_state',path=str(out/'rooms.cycstate'))

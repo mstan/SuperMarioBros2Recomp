@@ -1,4 +1,4 @@
-"""Original Pidgit pickup, independent carpet control and native platform lifetime.
+"""Original carpet controls, platform lifetime and independent rocket travel.
 
 Uses finite guest-frame workloads, real SDL action rows and isolated profiles.
 Enemy stun and positions are forced; pickup, riding, jump, handoff and expiry
@@ -13,7 +13,11 @@ ap=argparse.ArgumentParser(description=__doc__)
 ap.add_argument('--exe',type=Path,required=True)
 ap.add_argument('--rom',type=Path,required=True)
 ap.add_argument('--out',type=Path,required=True)
-args=ap.parse_args();exe=args.exe.resolve();out=args.out.resolve();out.mkdir(parents=True,exist_ok=False)
+ap.add_argument('--rocket',action='store_true',help='Use the authored4-2 rocket and native passenger drop instead of the carpet')
+ap.add_argument('--rocket-cached',action='store_true',help='With --rocket: preserve an existing actor in the occupied destination room')
+args=ap.parse_args()
+if args.rocket_cached and not args.rocket:ap.error('--rocket-cached requires --rocket')
+exe=args.exe.resolve();out=args.out.resolve();out.mkdir(parents=True,exist_ok=False)
 shutil.copytree(exe.parent/'mods/packages',out/'mods/packages')
 (out/'config.ini').write_text('[Audio]\nEnabled=1\nVolume=0\n[Video]\nFullscreen=0\n')
 with socket.socket() as reserve:reserve.bind(('127.0.0.1',0));port=reserve.getsockname()[1]
@@ -62,6 +66,76 @@ def wait_for(predicate,frames,label):
   time.sleep(.001)
 def hold(player,name,frames=8):cmd('action',player=player,name=name,frames=frames)
 def room_byte(room,addr):return int(cmd('smb2_coop_room',room=room,addr=addr,len=1)['hex'],16)
+def rocket_case():
+ advance(180);hold(1,'start',4);advance(120)
+ for addr,val in ((0x4e7,10),(0x531,10),(0x635,3)):cmd('write_ram',addr=addr,val=val)
+ for player in range(1,5):hold(player,'a',4);advance(80)
+ wait_for(lambda:world()['ready'],1800,'native stage4-2 entry')
+ for player in range(1,5):cmd('smb2_coop_actor',player=player,invulnerability=255)
+ table=(ROOT/'disasm/smb2/src/levels/level-data-pointers.asm').read_text().split('LevelDataPointersHi:')[0]
+ group=re.search(r'; Level 4-2\s*\n(.*?)(?=\s*; Level|\Z)',table,re.S)[1]
+ areas=re.findall(r'\.db <(LevelData_\w+)',group)
+ found=[]
+ for area,label in enumerate(areas):
+  if label!=f'LevelData_4_2_Area{area}':continue
+  cmd('smb2_coop_actor',player=2,area=area,x=120,y=96,invulnerability=255)
+  room=world()['actors'][1]['room'];pages=room_byte(room,SYMBOLS['CurrentLevelPages'])+1
+  terrain=bytes.fromhex(cmd('smb2_coop_room',room=room,addr=0x6000,len=pages*240)['hex'])
+  for offset,tile in enumerate(terrain):
+   if tile==0x46:found.append((area,room,offset))
+  if found:break
+ assert len(found)==1,found
+ area,room,offset=found[0];x=offset//240*256+offset%16*16;y=offset%240//16*16
+ observed['authored_rocket']={'stage':10,'area':area,'room':room,'offset':offset,'x':x,'y':y}
+ observed['forced']={'stage_and_room_setup':True,'positions':True,'invulnerability':True,'rocket_or_drop_result':False}
+ if args.rocket_cached:
+  # The original spawn handler deliberately skips enemies within 24 pixels
+  # of the player. Approach the authored Autobomb instead of overlapping it.
+  cmd('smb2_coop_actor',player=3,area=3,x=384,y=80,invulnerability=255)
+  cached_room=world()['actors'][2]['room']
+  existing=wait_for(lambda:next((o for o in objects(cached_room) if o['type']==0x26 and o['state']==1),None),180,'authored destination Autobomb activation')
+  cmd('menu',**{'open':True})
+  existing=next(o for o in objects(cached_room) if o['slot']==existing['slot'])
+  observed['cached_target_before']={'room':cached_room,'object':existing}
+  cmd('menu',**{'open':False})
+ cmd('menu',**{'open':True});cmd('smb2_coop_actor',player=2,x=x,y=y-16,state=0,invulnerability=255)
+ save('rocket-pickup-pending');cmd('menu',**{'open':False});advance(8);hold(2,'b',8)
+ rocket=wait_for(lambda:next((o for o in objects(room) if o['type']==0x38 and o['state']==1),None),180,'native rocket grass pickup')
+ observed['rocket_pulled']={'world':world(),'rocket':rocket};save('rocket-launch-pending')
+ wait_for(lambda:world()['actors'][1]['room']!=room,700,'native independent rocket area transition')
+ observed['arrival']=world();assert not observed['arrival']['progressing'],observed['arrival']
+ assert all(observed['arrival']['actors'][p]['area']==0 for p in (0,3)),observed['arrival']
+ assert observed['arrival']['actors'][2]['area']==(3 if args.rocket_cached else 0),observed['arrival']
+ if args.rocket_cached:
+  previous=observed['cached_target_before'];assert observed['arrival']['actors'][1]['room']==previous['room']
+  retained=next(o for o in objects(previous['room']) if o['slot']==previous['object']['slot'])
+  assert all(retained[k]==previous['object'][k] for k in ('slot','type','state','source')),(previous,retained)
+  assert retained['updates']>previous['object']['updates'],(previous,retained)
+  observed['cached_target_after']=retained
+ save('rocket-arrival');cmd('screenshot',layer='picture',path=str(out/'rocket-arrival.png'))
+ destination=observed['arrival']['actors'][1]['room']
+ assert sum(o['type']==0x38 and o['state']==1 for r in range(observed['arrival']['rooms']) for o in objects(r))==1,'A transferred rocket must remain unique'
+ assert observed['arrival']['actors'][1]['rocket'] and not observed['arrival']['actors'][1]['holding'],observed['arrival']
+ vehicle=wait_for(lambda:next((o for o in objects(destination) if o['type']==0x38 and o['state']==1 and 48<=o['y']<80),None),300,'native rocket arrival approach')
+ cmd('menu',**{'open':True})
+ vehicle=next(o for o in objects(destination) if o['slot']==vehicle['slot'])
+ assert vehicle['y']>=48,vehicle
+ cmd('smb2_coop_actor',player=3,area=observed['arrival']['actors'][1]['area'],x=vehicle['x'],y=vehicle['y']-16,state=0,invulnerability=255)
+ observed['nearby_nonpassenger']={'world':world(),'rocket':vehicle}
+ save('rocket-drop-pending');cmd('menu',**{'open':False})
+ wait_for(lambda:not world()['actors'][1]['rocket'],120,'native rocket passenger dropoff')
+ observed['dropped']=world();assert observed['dropped']['actors'][1]['room']==destination,observed['dropped']
+ assert not observed['dropped']['actors'][2]['rocket'],observed['dropped']
+ assert not observed['dropped']['progressing'] and all(observed['dropped']['actors'][p]['area']==0 for p in (0,3)),observed['dropped']
+ advance(100);observed['after_drop']={'world':world(),'objects':objects(destination)}
+ assert not any(o['type']==0x38 and o['state']==1 for o in observed['after_drop']['objects']),observed['after_drop']
+ assert room_byte(room,0x6000+offset)!=0x46,'The original rocket grass must stay consumed'
+ (out/'passed.json').write_text(json.dumps({'passed':True,'cached_destination':args.rocket_cached,'forced':observed['forced'],'binary_sha256':hashlib.sha256(exe.read_bytes()).hexdigest(),'scope':'authored native grass pickup, original rocket launch, independent area transition, passenger release and native departure'},indent=2))
+ print('PASS native authored rocket pickup, independent flight and passenger dropoff',flush=True)
+
+if args.rocket:
+ rocket_case();close();atexit.unregister(close);raise SystemExit(0)
+
 # The first carpet is created by lifting this actual authored Pidgit.
 source=ROOT/'disasm/smb2/src/levels/1/1-2/1-2-area0-enemies.asm'
 page=0
