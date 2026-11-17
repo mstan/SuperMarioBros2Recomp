@@ -46,14 +46,17 @@ static const uint16_t player_address[] = {PLAYER_FIELDS(ADDRESS)};
 enum {PLAYER_FIELDS(ENUM) PLAYER_BYTES};
 
 typedef struct {
-    uint8_t data[PLAYER_BYTES], previous, room, fallen;
+    uint8_t data[PLAYER_BYTES], previous, pressed, room, fallen;
     int16_t camera_x, camera_y;
     uint8_t oam[256]; /* Native character art packet, in this player's view. */
 } Actor;
+typedef struct {int16_t x,y;uint8_t tile,attr;} Sprite;
+typedef struct {uint8_t count;Sprite sprite[64];} Packet;
 typedef struct {
     uint8_t level, area, subarea, jar;
     uint8_t ram[2048], work[8192];
     uint8_t palette[32];
+    Packet object[9];
 } Room;
 typedef struct {
     uint32_t version, failures, steps;
@@ -67,6 +70,12 @@ static bool actor_scope;
 static bool world_scope;
 static unsigned world_owner;
 static uint8_t native_timers_done;
+static struct {
+    bool active;
+    uint8_t stack,slot,room,seat,anchor;
+    uint8_t held,pressed,oam[256];
+    Actor previous;
+} object_context;
 static uint8_t assets[0x40000]; /* Verified loaded PRG + CHR; never serialized. */
 static uint8_t owned[2048];
 static uint32_t composite[640*480], view[256*240];
@@ -219,8 +228,9 @@ static void step_actor(unsigned seat) {
     poke(0x10,frame_counter);
     push(a); camera(a,r); push_camera(a);
     uint8_t buttons = nes_input_seat((int)seat+1);
+    a->pressed=buttons & (uint8_t)~a->previous;
     poke(SMB2_Player1JoypadHeld,buttons);
-    poke(SMB2_Player1JoypadPress,buttons & (uint8_t)~a->previous);
+    poke(SMB2_Player1JoypadPress,a->pressed);
     a->previous = buttons;
     /* Normal controllers run directly. Running their camera/upload scheduler
      * as well would overwrite the primary room's in-flight scroll work. Jar
@@ -261,6 +271,77 @@ static unsigned room_owner(unsigned index) {
     for (seat=0; seat<world.count; ++seat)
         if (world.actor[seat].room == index && !world.actor[seat].fallen) break;
     return seat;
+}
+static int object_entry(uint16_t address) {
+    (void)address;
+    if(!enabled||!world.started||actor_scope||object_context.active)return 0;
+    CycModRegs regs;cyc_mod_regs(&regs);
+    if(regs.x>=9)return 0;
+    unsigned anchor=world_scope?world_owner:0,index=world.actor[anchor].room,slot=regs.x;
+    Packet *packet=&world.room[index].object[slot];packet->count=0;
+    if(!ram()[SMB2_EnemyState+slot])return 0;
+    /* Native object behaviors read a single player structure. Bind that view
+     * to the actual carrier, otherwise the nearest living player in this room.
+     * The native object loop still visits this object exactly once. */
+    pull(&world.actor[anchor]);
+    unsigned seat=anchor;int distance=0x7fffffff;
+    int x=ram()[SMB2_ObjectXHi+slot]*256+ram()[SMB2_ObjectXLo+slot];
+    int y=(int16_t)(ram()[SMB2_ObjectYHi+slot]*256+ram()[SMB2_ObjectYLo+slot]);
+    for(unsigned p=0;p<world.count;++p) {
+        const Actor *a=&world.actor[p];if(a->room!=index||a->fallen)continue;
+        if(a->data[P_HoldingItem]&&a->data[P_ObjectBeingCarriedIndex]==slot) {seat=p;break;}
+        int d=abs(actor_x(a)-x)+abs(actor_y(a)-y);
+        if(d<distance) {distance=d;seat=p;}
+    }
+    /* Door animations already select their entering player for the room pass. */
+    if(ram()[SMB2_ObjectType+slot]==0x3c)seat=anchor;
+    object_context.active=true;object_context.stack=(uint8_t)(regs.s+2);
+    object_context.slot=(uint8_t)slot;object_context.room=(uint8_t)index;
+    object_context.seat=(uint8_t)seat;object_context.anchor=(uint8_t)anchor;
+    pull(&object_context.previous);
+    object_context.previous.camera_x=(int16_t)(ram()[SMB2_ScreenBoundaryLeftHi]*256+ram()[SMB2_ScreenBoundaryLeftLo]);
+    object_context.previous.camera_y=(int16_t)(ram()[SMB2_ScreenYHi]*256+ram()[SMB2_ScreenYLo]);
+    object_context.held=ram()[SMB2_Player1JoypadHeld];object_context.pressed=ram()[SMB2_Player1JoypadPress];
+    memcpy(object_context.oam,ram()+0x200,256);
+    for(unsigned i=0;i<64;++i)poke(0x200+4*i,0xf8);
+    Actor *a=&world.actor[seat];
+    if(seat!=anchor) {
+        push(a);push_camera(a);
+        poke(SMB2_Player1JoypadHeld,a->previous);poke(SMB2_Player1JoypadPress,a->pressed);
+        poke(SMB2_SpriteTempScreenX,x-a->camera_x);poke(SMB2_SpriteTempScreenY,y-a->camera_y);
+    }
+    return 0;
+}
+static void object_return(void) {
+    if(!object_context.active)return;
+    CycModRegs regs;cyc_mod_regs(&regs);
+    /* Includes the original door handler's deliberate nonlocal return. */
+    if((uint8_t)(regs.s-object_context.stack)>=128)return;
+    unsigned slot=object_context.slot,seat=object_context.seat,anchor=object_context.anchor;
+    Actor *a=&world.actor[seat];uint8_t max_health=a->data[P_PlayerMaxHealth];pull(a);
+    Packet *packet=&world.room[object_context.room].object[slot];
+    int x=ram()[SMB2_ObjectXHi+slot]*256+ram()[SMB2_ObjectXLo+slot];
+    int y=(int16_t)(ram()[SMB2_ObjectYHi+slot]*256+ram()[SMB2_ObjectYLo+slot]);
+    int sx=x-(seat==anchor?object_context.previous.camera_x:a->camera_x);
+    int sy=y-(seat==anchor?object_context.previous.camera_y:a->camera_y);
+    for(unsigned i=0;i<64;++i) {
+        const uint8_t *o=ram()+0x200+4*i;if(o[0]>=0xef)continue;
+        Sprite *v=&packet->sprite[packet->count++];
+        v->x=(int16_t)(x+(int8_t)(o[3]-sx));v->y=(int16_t)(y+(int8_t)(o[0]+1-sy));
+        v->tile=o[1];v->attr=o[2];
+    }
+    if(a->data[P_PlayerMaxHealth]>max_health) {
+        for(unsigned p=0;p<world.count;++p) {
+            world.actor[p].data[P_PlayerMaxHealth]=a->data[P_PlayerMaxHealth];
+            world.actor[p].data[P_PlayerHealth]=a->data[P_PlayerHealth];
+        }
+        object_context.previous.data[P_PlayerMaxHealth]=a->data[P_PlayerMaxHealth];
+        object_context.previous.data[P_PlayerHealth]=a->data[P_PlayerHealth];
+    }
+    if(seat!=anchor) {push(&object_context.previous);push_camera(&object_context.previous);}
+    put_bytes(0x200,object_context.oam,256);
+    poke(SMB2_Player1JoypadHeld,object_context.held);poke(SMB2_Player1JoypadPress,object_context.pressed);
+    object_context.active=false;
 }
 static bool controlled_world(unsigned index) {
     unsigned seat=room_owner(index);
@@ -312,7 +393,7 @@ static int frame(uint16_t address) {
     if (!enabled || !roster || !ram()[SMB2_AreaInitialized]) return 0;
     if (world.started && world.level != ram()[SMB2_CurrentLevel]) {
         uint32_t failures=world.failures;
-        memset(&world,0,sizeof world);world.version=1;world.failures=failures;
+        memset(&world,0,sizeof world);world.version=2;world.failures=failures;
     }
     unsigned room=current_room();
     if(world.started && room!=world.actor[0].room)
@@ -327,6 +408,7 @@ static int frame(uint16_t address) {
         }
     }
     Actor *primary=&world.actor[0];primary->room=(uint8_t)room;pull(primary);
+    primary->previous=ram()[SMB2_Player1JoypadHeld];primary->pressed=ram()[SMB2_Player1JoypadPress];
     camera(primary,&world.room[room]);
     native_timers_done=0;
     for(unsigned p=1;p<world.count;++p) step_actor(p);
@@ -347,7 +429,9 @@ static int frame(uint16_t address) {
 }
 
 void smb2_coop_play_init(bool active) {
-    enabled=active; memset(&world,0,sizeof world);world.version=1;
+    enabled=active; memset(&world,0,sizeof world);world.version=2;
+    memset(&object_context,0,sizeof object_context);
+    cyc_mod_set_return_hook(enabled?object_return:NULL);
     memset(owned,0,sizeof owned);
     for(unsigned i=0;i<PLAYER_BYTES;++i)owned[player_address[i]]=1;
     const unsigned ranges[][2]={{0xc8,0xcb},{0xce,0xe8},{0xf5,0xf8},{0x4be,0x4c1},{0x546,0x55c},{0x637,0x63a},
@@ -360,7 +444,9 @@ void smb2_coop_play_init(bool active) {
     rendered_frame=UINT64_MAX;
     nes_mod_set_function_hook_enabled(PREFIX "frame",enabled);
     nes_mod_set_function_hook_enabled(PREFIX "area-reset",enabled);
+    nes_mod_set_function_hook_enabled(PREFIX "object",enabled);
 }
+bool smb2_coop_play_active(void) {return enabled;}
 void smb2_coop_play_frame_end(void) {
     if(!enabled || !world.started || !ram()[SMB2_AreaInitialized])return;
     unsigned i=world.actor[0].room;
@@ -414,13 +500,9 @@ static void render_view(unsigned seat) {
         view[y*256+x]=cyc_render_color_value(r->palette[color?group*4+color:0]);
         opaque[y*256+x]=(uint8_t)(color!=0);
     }
-    int rx=r->ram[SMB2_ScreenBoundaryLeftHi]*256+r->ram[SMB2_ScreenBoundaryLeftLo];
-    int ry=r->ram[SMB2_ScreenYHi]*256+r->ram[SMB2_ScreenYLo];
-    for(int i=63;i>=0;--i) {
-        const uint8_t *o=r->ram+0x200+4*i;
-        if(o[0]>=0xef || i==0 || (i>=8&&i<=11))continue;
-        if(o[3]==16 && o[2]==1 && (o[1]==0xb8||o[1]==0xba))continue;
-        tile(r,a,rx+o[3]-a->camera_x,ry+o[0]+1-a->camera_y,o[1],o[2],(o[2]&0x20)!=0,false);
+    for(int slot=8;slot>=0;--slot)for(int i=(int)r->object[slot].count-1;i>=0;--i) {
+        const Sprite *s=&r->object[slot].sprite[i];
+        tile(r,a,s->x-a->camera_x,s->y-a->camera_y,s->tile,s->attr,(s->attr&0x20)!=0,false);
     }
     for(unsigned p=0;p<world.count;++p) {
         const Actor *v=&world.actor[p];if(v->room!=a->room||v->fallen)continue;
@@ -454,7 +536,7 @@ void smb2_coop_play_debug(int id) {
     for(unsigned p=0;p<world.count;++p) {
         const Actor *a=&world.actor[p];
         const Room *r=&world.room[a->room];
-        n+=(size_t)snprintf(fields+n,sizeof fields-n,"%s{\"seat\":%u,\"character\":%u,\"room\":%u,\"level\":%u,\"area\":%u,\"x\":%d,\"y\":%d,\"state\":%u,\"health\":%u,\"buttons\":%u,\"lock\":%u,\"collision\":%u,\"transition\":%u,\"page\":%u,\"fallen\":%s}",p?",":"",p+1,a->data[P_CurrentCharacter],a->room,r->level,r->area,actor_x(a),actor_y(a),a->data[P_PlayerState],a->data[P_PlayerHealth],a->previous,a->data[P_PlayerLock],a->data[P_PlayerCollision],a->data[P_TransitionType],a->data[P_CurrentLevelPage],a->fallen?"true":"false");
+        n+=(size_t)snprintf(fields+n,sizeof fields-n,"%s{\"seat\":%u,\"character\":%u,\"room\":%u,\"level\":%u,\"area\":%u,\"x\":%d,\"y\":%d,\"state\":%u,\"health\":%u,\"buttons\":%u,\"lock\":%u,\"collision\":%u,\"transition\":%u,\"page\":%u,\"holding\":%u,\"carried\":%u,\"fallen\":%s}",p?",":"",p+1,a->data[P_CurrentCharacter],a->room,r->level,r->area,actor_x(a),actor_y(a),a->data[P_PlayerState],a->data[P_PlayerHealth],a->previous,a->data[P_PlayerLock],a->data[P_PlayerCollision],a->data[P_TransitionType],a->data[P_CurrentLevelPage],a->data[P_HoldingItem],a->data[P_ObjectBeingCarriedIndex],a->fallen?"true":"false");
     }
     snprintf(fields+n,sizeof fields-n,"]");cyc_tcp_ok(id,fields);
 }
@@ -482,6 +564,20 @@ void smb2_coop_play_cheat(int id,const char *line) {
     }
     rendered_frame=UINT64_MAX;cyc_tcp_ok(id,NULL);
 }
+void smb2_coop_play_room_debug(int id,const char *line) {
+    long index=-1,address=0,length=0;
+    cyc_tcp_long(line,"room",&index);cyc_tcp_long(line,"addr",&address);cyc_tcp_long(line,"len",&length);
+    if(index<0||index>=world.rooms||length<1||length>2400||
+       !((address>=0&&address+length<=2048)||(address>=0x6000&&address+length<=0x8000))) {
+        cyc_tcp_err(id,"invalid room memory range");return;
+    }
+    const Room *r=&world.room[index];
+    const uint8_t *bytes=address<2048?r->ram+address:r->work+address-0x6000;
+    char fields[4860];int n=snprintf(fields,sizeof fields,"\"room\":%ld,\"addr\":%ld,\"hex\":\"",index,address);
+    static const char digits[]="0123456789abcdef";
+    for(long i=0;i<length;++i) {fields[n++]=digits[bytes[i]>>4];fields[n++]=digits[bytes[i]&15];}
+    fields[n++]='"';fields[n]=0;cyc_tcp_ok(id,fields);
+}
 static int save(uint8_t *out,int cap) {
     size_t size=offsetof(World,room)+world.rooms*sizeof(Room);
     if(size>(size_t)cap)return -1;memcpy(out,&world,size);return (int)size;
@@ -490,12 +586,17 @@ static int validate(const uint8_t *in,int length) {
     if(!in||length<(int)offsetof(World,room))return 0;
     World *v=malloc(sizeof *v);if(!v)return 0;
     memset(v,0,sizeof *v);memcpy(v,in,offsetof(World,room));
-    bool ok=v->version==1&&v->started<=1&&v->count<=4&&v->rooms<=MAX_ROOMS&&
+    bool ok=v->version==2&&v->started<=1&&v->count<=4&&v->rooms<=MAX_ROOMS&&
         (size_t)length==offsetof(World,room)+v->rooms*sizeof(Room)&&
         (!v->started||(v->count>=2&&v->rooms>0));
     for(unsigned p=0;ok&&p<v->count;++p)
         ok=v->actor[p].room<v->rooms&&v->actor[p].fallen<=1&&v->actor[p].data[P_CurrentCharacter]<4&&
            v->actor[p].data[P_PlayerCurrentSize]<=1&&v->actor[p].data[P_PlayerMaxHealth]<=2;
+    if(ok) {
+        memcpy(v->room,in+offsetof(World,room),v->rooms*sizeof(Room));
+        for(unsigned r=0;ok&&r<v->rooms;++r)
+            for(unsigned i=0;i<9;++i)if(v->room[r].object[i].count>64)ok=false;
+    }
     free(v);return ok;
 }
 static int load(const uint8_t *in,int length) {
@@ -505,6 +606,7 @@ static int load(const uint8_t *in,int length) {
 NES_MOD_CONSTRUCTOR(register_coop_play) {
     nes_mod_register_function_entry_plugin(PREFIX "frame",SMB2_RunFrame_Common,frame);
     nes_mod_register_function_entry_plugin(PREFIX "area-reset",SMB2_DoAreaReset,area_reset);
+    nes_mod_register_function_entry_plugin(PREFIX "object",SMB2_HandleEnemyState,object_entry);
     nes_mod_register_savestate_hook(PREFIX "world",save,load);
     nes_mod_register_savestate_validator(PREFIX "world",validate);
 }

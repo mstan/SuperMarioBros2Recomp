@@ -4,6 +4,7 @@
 #include "smb2_symbols.h"
 #ifdef SMB2_CYCLE
 #include "cycle_bridge.h"
+#include "smb2_coop_play.h"
 #else
 #include "nes_runtime.h"
 #include "nes_video.h"
@@ -74,7 +75,14 @@ static int camera(void) { return (R(ScreenBoundaryLeftHi)<<8)|R(ScreenBoundaryLe
 static int camera_y(void) { return (R(ScreenYHi)<<8)|R(ScreenYLo); }
 static int object_x(int n) { return (g_ram[SMB2_ObjectXHi+n]<<8)|g_ram[SMB2_ObjectXLo+n]; }
 static int gameplay(void) { return R(AreaInitialized) && R(CurrentLevelPages)<10; }
-static int wide_gameplay(void) { return s_enabled && gameplay() && R(IsHorizontalLevel) && !R(InSubspaceOrJar); }
+static int coop_gameplay(void) {
+#ifdef SMB2_CYCLE
+    return smb2_coop_play_active();
+#else
+    return 0;
+#endif
+}
+static int wide_gameplay(void) { return !coop_gameplay() && s_enabled && gameplay() && R(IsHorizontalLevel) && !R(InSubspaceOrJar); }
 static int view_left(int native_camera,int width) {
     int left=native_camera-(width-256)/2;
     if(!s_room_edges || !wide_gameplay())return left;
@@ -415,7 +423,7 @@ static int render(uint32_t *out,int width,int height,int x0,const uint32_t *nati
     /* StackArea bit 7 distinguishes gameplay/transition rendering from static
      * cards. Pause swaps CHR, palettes and nametables while leaving the decoded
      * level initialized. Keep residents intact; only hand presentation back. */
-    if(!s_enabled||!gameplay()||!(R(StackArea)&0x80)||R(InSubspaceOrJar)||!(g_ppumask&8)) {
+    if(coop_gameplay()||!s_enabled||!gameplay()||!(R(StackArea)&0x80)||R(InSubspaceOrJar)||!(g_ppumask&8)) {
         s_seam_errors=s_seam_samples=0;s_fallback_frames++;return 0;
     }
     uint8_t ctrl=g_ppuctrl,sx=g_ppuscroll_x,sy=g_ppuscroll_y;
@@ -484,7 +492,7 @@ void game_widescreen_init(void) {
     s_ready=1;apply();
 }
 void game_widescreen_post_nmi(void) {
-    if(!s_enabled)return;
+    if(!s_enabled||coop_gameplay())return;
     s_latches++;
     if(!gameplay())memset(&s,0,sizeof s);
     else {

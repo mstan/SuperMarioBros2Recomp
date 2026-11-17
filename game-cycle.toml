@@ -5,6 +5,12 @@ console = "nes"
 cycle_accurate = true
 
 [[mod_function_hook]]
+id = "super-mario-bros-2.coop.object"
+addr = 0x823D
+length = 16
+crc32 = 0x9E6F361C
+
+[[mod_function_hook]]
 id = "super-mario-bros-2.coop.frame"
 addr = 0xF146
 length = 16

@@ -42,7 +42,8 @@ static void tcp_state(int id,const char *line) {(void)line;smb2_cycle_sync();int
 static void tcp_coop(int id,const char *line) {(void)line;smb2_coop_debug(id);}
 static void tcp_world(int id,const char *line) {(void)line;smb2_coop_play_debug(id);}
 static void tcp_actor(int id,const char *line) {smb2_coop_play_cheat(id,line);}
-static void tcp_setup(void *ctx) {(void)ctx;cyc_tcp_register("smb2_ws_state","widescreen terrain, viewport and resident diagnostics",tcp_state);cyc_tcp_register("smb2_coop_state","co-op roster and selection state",tcp_coop);cyc_tcp_register("smb2_coop_world","co-op actor positions and room ownership",tcp_world);cyc_tcp_register("smb2_coop_actor","offline QA actor position/state: player, x, y, state, invulnerability",tcp_actor);}
+static void tcp_room(int id,const char *line) {smb2_coop_play_room_debug(id,line);}
+static void tcp_setup(void *ctx) {(void)ctx;cyc_tcp_register("smb2_ws_state","widescreen terrain, viewport and resident diagnostics",tcp_state);cyc_tcp_register("smb2_coop_state","co-op roster and selection state",tcp_coop);cyc_tcp_register("smb2_coop_world","co-op actor positions and room ownership",tcp_world);cyc_tcp_register("smb2_coop_actor","offline QA actor position/state: player, x, y, state, invulnerability",tcp_actor);cyc_tcp_register("smb2_coop_room","read cached room memory: room, addr, len",tcp_room);}
 const CycHostExtras *cyc_host_extras(void) {
     static const CycHostOption options[]={
         {"--coop-players",true,"1|2|3|4: co-op development roster"},

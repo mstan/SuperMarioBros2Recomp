@@ -16,7 +16,11 @@ retries. Change the party size in the launcher before starting a new game.
 **This is an unfinished development build.** The current room runtime has been
 checked with P2 taking the original intro-area door while the others remain
 behind, followed by P1 joining P2 in the outdoor area. Room caches retain terrain,
-objects and palette state, and a room's world logic runs once per frame. Broader
+objects and palette state, and a room's world logic runs once per frame. A native
+grass pickup stays consumed when another player arrives. Object updates use their
+carrier or the nearest living character in the room, and native object art is
+captured separately for each view. The original nine object slots remain a limit;
+activation around all players and a larger shared pool are still required. Broader
 spawn/consumption qualification, teammate interactions, shared progression,
 jars/Subspace and online personal views remain under development. The preview
 is disabled by default and is not a campaign-qualified multiplayer release.
@@ -36,6 +40,10 @@ lower 4:3 view with side bars.
 its TCP interface to verify independent movement, original-door separation and
 reunion, and an exact multi-room snapshot round trip. It uses isolated settings
 and requires the normal recomp-ui-enabled build for its paused snapshot check.
+Add `--pickup` to exercise the original grass pull and check that the carried
+vegetable follows P2 after P1 arrives. Co-op owns the explicit 4:3 split views;
+the single-player widescreen simulation extensions yield while co-op is active,
+without changing the saved widescreen selection.
 
 ## Downloads
 
