@@ -74,6 +74,11 @@ the door. P2's native Up input, Bonus Chance and next-world entry advance the
 whole party and revive a waiting seat. Pending boss continuations match the
 native and interpreter executors, including World records and audio. These
 checks bypass ordinary attacks; they do not establish normal boss hit detection.
+Normal-stage exit checks use actual B-button crystal collection, the native
+Hawkmouth, finisher bonus and whole-team next-stage entry. A Hawkmouth's
+authored destination stays attached to the exit when its swallowing animation
+moves a character across a page boundary. The saved handoff resumes the same
+destination through current-build snapshots and rollback.
 
 Carried objects retain their complete native state across ordinary room changes,
 using an available destination slot instead of the original fixed slot five.
@@ -130,9 +135,11 @@ jar-entry state, then checks the original world-warp flow and party revival.
 Add `--race` to `--progress 2` or `--progress 4` for simultaneous warp/stage
 requests. `--game-over continue|new` checks retained or fresh roster behavior.
 `tests/smb2_coop_campaign_probe.py --exe <cycle executable> --rom <USA ROM>
---out <new disposable directory> --stage 2|5|8|11|14|17` checks the corresponding
-World 1-6 boss through actual SDL action rows and original phase/death, terrain
-door, finisher bonus and next-world handlers, with forced damage prerequisites.
+--out <new disposable directory> --stage <0-18>` checks an authored stage exit.
+World 1-6 bosses use their original phase/death and terrain-door handlers with
+forced damage prerequisites. Other stages use native B crystal collection and
+Hawkmouth entry. Actual SDL action rows control the finisher's bonus and the
+party's next-stage entry.
 `--subspace 1|2|3|4` checks authored potion pickup, throwing, native door entry,
 the mushroom handler's shared upgrade, and timed return. With `--subspace 2`,
 add `--subspace-peer separate|overlap` for different windows and both upgrades,

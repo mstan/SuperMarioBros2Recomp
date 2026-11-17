@@ -18,11 +18,17 @@ parser.add_argument('--stress',action='store_true',help='Add receive latency/jit
 parser.add_argument('--guest-players',type=int,choices=(1,2,3,4),help='Give guests a different initial party size and require adoption of the host setting')
 parser.add_argument('--fixture',type=Path,help='Start a fixture-enabled QA target from one current-build shared-world checkpoint')
 parser.add_argument('--distinct-music',action='store_true',help='Require different native first-local-room songs across fixture peers')
+parser.add_argument('--campaign',action='store_true',help='With a pending P2 exit fixture: finish native bonus and require whole-team next-stage entry through rollback')
+parser.add_argument('--widescreen',choices=('default','off','16:9'),default='16:9',help='Match the prepared checkpoint setting; default omits the CLI override')
 args=parser.parse_args()
 exe=args.exe.resolve();rom=args.rom.resolve();party=args.players;stress=args.stress
 fixture=args.fixture.resolve() if args.fixture else None
 frame_base=struct.unpack_from('<I',fixture.read_bytes(),28)[0] if fixture else 0
 assert not args.distinct_music or fixture,'Distinct-room music needs a prepared fixture'
+assert not args.campaign or fixture,'Campaign rollback needs a prepared native exit fixture'
+if args.campaign:
+ from smb2_coop_probe import mod_record
+ expected_level=mod_record(fixture.read_bytes(),b'super-mario-bros-2.coop.world')[1][15]+1
 groups=[int(v) for v in args.local_players.split(',')] if args.local_players else [1]*party
 assert len(groups)>=2 and all(1<=n<=3 for n in groups) and sum(groups)==party,groups
 count=len(groups)
@@ -57,6 +63,7 @@ for slot in range(count):
  for local in range(groups[slot]):
   seat=first+local
   movement=[(1300+20*seat,0x80 if seat==2 else 1 if seat%2==0 else 2),(1340+20*seat,0)]
+  if args.campaign and seat==1:movement=[(t+dt,b) for t in (300,380,460) for dt,b in ((0,0x80),(2,0))]+movement
   for t,b in ([] if fixture else [(300+80*seat,0x80),(302+80*seat,0)])+movement:
    events.setdefault(t,[]).append((local,b))
  if slot==0 and not fixture:
@@ -87,9 +94,11 @@ for slot in range(count):
    f'[feature.values]\nplayers = "{configured}"\nlocal-players = "{groups[slot]}"\n')
   env.pop('NES_NET_LOCAL_PLAYERS');flags=[]
  p=subprocess.Popen([str(exe),str(rom),*flags,"--hidden","--no-save","--config",str(d/"config.ini"),
-  "--mods-root",str(d/"mods"),"--tcp",str(tcp[slot]),"--uncapped","--exit-after",str(frame_base+2000),"--widescreen","16:9"],cwd=d,env=env,stdout=log,stderr=subprocess.STDOUT,
+  "--mods-root",str(d/"mods"),"--tcp",str(tcp[slot]),"--uncapped","--exit-after",str(frame_base+2000)]+
+  ([] if args.widescreen=='default' else ["--widescreen",args.widescreen]),cwd=d,env=env,stdout=log,stderr=subprocess.STDOUT,
   creationflags=subprocess.CREATE_NO_WINDOW if os.name=='nt' else 0)
  actions=[] if fixture else [(300+80*(first+i),i+1,'a') for i in range(groups[slot])]
+ if args.campaign:actions.extend((t,i+1,'a') for i in range(groups[slot]) if first+i==1 for t in (300,380,460))
  actions.extend((1300+20*(first+i),i+1,'right' if (first+i)%2==0 else 'left') for i in range(groups[slot]))
  if slot==0 and not fixture:actions.append((180,1,'start'))
  actions=[(t+frame_base,p,b) for t,p,b in actions]
@@ -117,13 +126,22 @@ while any(p["p"].poll() is None for p in jobs):
   if fixture and state['frame']>=frame_base+60 and 'early_audio' not in peer:
    w=request(peer,'smb2_coop_world');audio=request(peer,'smb2_coop_audio')
    local=w['actors'][sum(groups[:slot]):sum(groups[:slot+1])]
-   assert not w['failures'] and audio['active'] and not audio['failures'],(w,audio)
-   assert audio['music_room']==(local[0]['level']<<8|local[0]['room']),audio
-   assert audio['rooms']==len({(a['level'],a['room']) for a in local}),audio
+   assert not w['failures'] and not audio['failures'],(w,audio)
+   if not args.campaign:
+    assert audio['active'],audio
+    assert audio['music_room']==(local[0]['level']<<8|local[0]['room']),audio
+    assert audio['rooms']==len({(a['level'],a['room']) for a in local}),audio
    peer['early_audio']={'state':state,'world':w,'audio':audio}
+  if args.campaign and state['frame']>=frame_base+120 and 'native_bonus_owner' not in peer:
+   w=request(peer,'smb2_coop_world')
+   assert w['progressing'] and w['finisher']==2 and not w['failures'],w
+   peer['native_bonus_owner']=w
   if state["frame"]>=frame_base+1500:
    w=request(peer,"smb2_coop_world");observed[slot]={"state":state,"world":w}
    if fixture:observed[slot]['early_audio']=peer['early_audio']
+   if args.campaign:
+    observed[slot]['native_bonus_owner']=peer['native_bonus_owner']
+    assert not w['progressing'] and all(a['level']==expected_level and not a['fallen'] for a in w['actors']),w
    if args.vanilla:
     assert not w['started'] and not w['actors'],w
     assert not request(peer,'smb2_coop_state')['enabled']
@@ -138,7 +156,7 @@ while any(p["p"].poll() is None for p in jobs):
     assert audio['music_room']==(local[0]['level']<<8|local[0]['room']),audio
     assert audio['rooms']==len({(a['level'],a['room']) for a in local}),audio
    request(peer,"screenshot",layer="picture",path=str(peer["dir"]/"view.png"))
-   expected=(426,240) if args.vanilla else (320 if groups[slot]==1 else 640,480 if groups[slot]==3 else 240)
+   expected=(426 if args.widescreen=='16:9' else 256,240) if args.vanilla else (320 if groups[slot]==1 else 640,480 if groups[slot]==3 else 240)
    assert struct.unpack(">II",(peer["dir"]/"view.png").read_bytes()[16:24])==expected
    print("peer",slot+1,"party",party,"local players",groups[slot],"4:3 views",flush=True)
  time.sleep(.01)
@@ -165,5 +183,5 @@ if args.distinct_music:
   assert voice['channels']==31,voice
   songs.append(voice['music'])
  assert len(set(songs))>1,('Expected distinct native room songs',songs)
-(out/"passed.json").write_text(json.dumps({"passed":True,"binary_sha256":hashlib.sha256(exe.read_bytes()).hexdigest(),"peers":count,"logical_players":party,"local_players":groups,"saved_choices":args.saved_players,"vanilla":args.vanilla,"host_controls":args.host_controls,"stress":stress,"fixture_sha256":hashlib.sha256(fixture.read_bytes()).hexdigest() if fixture else None,"distinct_music":args.distinct_music,"settled_digest":digests[0]},indent=2))
+(out/"passed.json").write_text(json.dumps({"passed":True,"binary_sha256":hashlib.sha256(exe.read_bytes()).hexdigest(),"peers":count,"logical_players":party,"local_players":groups,"saved_choices":args.saved_players,"vanilla":args.vanilla,"host_controls":args.host_controls,"stress":stress,"fixture_sha256":hashlib.sha256(fixture.read_bytes()).hexdigest() if fixture else None,"distinct_music":args.distinct_music,"campaign":args.campaign,"expected_level":expected_level if args.campaign else None,"widescreen":args.widescreen,"settled_digest":digests[0]},indent=2))
 print("PASS native UDP session, independent pads and personal cameras",flush=True)

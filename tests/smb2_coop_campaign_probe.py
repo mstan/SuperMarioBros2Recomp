@@ -1,4 +1,4 @@
-"""Native world-boss progression with separated co-op seats.
+"""Native stage exits and world bosses with separated co-op seats.
 
 Uses the game's TCP interface, actual SDL action rows, isolated settings and
 finite guest-frame workloads. Boss death is forced; native death, door, exit
@@ -13,7 +13,7 @@ ap=argparse.ArgumentParser(description=__doc__)
 ap.add_argument('--exe',type=Path,required=True)
 ap.add_argument('--rom',type=Path,required=True)
 ap.add_argument('--out',type=Path,required=True)
-ap.add_argument('--stage',type=int,choices=(2,5,8,11,14,17),default=2,help='Native campaign index for a world boss')
+ap.add_argument('--stage',type=int,choices=range(19),default=2,help='Native campaign index before the final Wart stage')
 args=ap.parse_args();exe=args.exe.resolve();out=args.out.resolve();out.mkdir(parents=True,exist_ok=False)
 shutil.copytree(exe.parent/'mods/packages',out/'mods/packages')
 (out/'config.ini').write_text('[Audio]\nEnabled=1\nVolume=0\n[Video]\nFullscreen=0\n')
@@ -60,6 +60,29 @@ def wait_for(predicate,frames,label):
   time.sleep(.001)
 def hold(player,name,frames=8):cmd('action',player=player,name=name,frames=frames)
 def room_byte(room,addr):return int(cmd('smb2_coop_room',room=room,addr=addr,len=1)['hex'],16)
+def finish_stage(label):
+ wait_for(lambda:world()['progressing'],240,'native stage exit')
+ observed['after_exit']=world()
+ assert observed['after_exit']['finisher']==2,observed['after_exit']
+ if 'authored_exit' in observed:
+  e=observed['authored_exit'];hx,hy=e['placements']['HawkmouthLeft']
+  expected=hx//256 if e['horizontal'] else hy//240
+  observed['exit_page']=observed['after_exit']['links'][1]['exit_page']
+  assert observed['after_exit']['links'][1]['exit_page_pending'],observed['after_exit']
+  assert observed['exit_page']==expected,(observed['exit_page'],expected)
+ advance(220);save('bonus-pending')
+ before_bonus=cmd('read_ram',addr=0x29,len=3)['hex']
+ assert all(bytes.fromhex(before_bonus)),('Native reels must be running',before_bonus)
+ hold(1,'a');advance(40)
+ assert cmd('read_ram',addr=0x29,len=3)['hex']==before_bonus,'Another player must not stop the finisher reels'
+ for _ in range(3):hold(2,'a');advance(60)
+ assert cmd('read_ram',addr=0x29,len=3)['hex']=='000000','The actual finisher must stop all three native reels'
+ wait_for(lambda:world()['ready'] and all(a['level']==args.stage+1 for a in world()['actors']),1800,'native next-stage campaign entry')
+ observed['next_stage']=world()
+ assert all(not a['fallen'] for a in observed['next_stage']['actors']),observed['next_stage']
+ assert [a['character'] for a in observed['next_stage']['actors']]==[0,3,2,1]
+ (out/'passed.json').write_text(json.dumps({'passed':True,'stage':args.stage,'encounter':label,'binary_sha256':hashlib.sha256(exe.read_bytes()).hexdigest(),'forced':observed['forced'],'scope':'authored encounter, native death/collection/exit, finisher bonus and whole-team next-stage revival'},indent=2))
+ print('PASS',stage_name,label,'native encounter/exit, P2 bonus and whole-team next-stage revival',flush=True)
 
 # Title and native roster use real player-owned SDL action rows.
 advance(180);hold(1,'start',4);advance(120)
@@ -80,6 +103,62 @@ folder=ROOT/'disasm/smb2/src/levels'/str(args.stage//3+1)/stage_name
 table=(ROOT/'disasm/smb2/src/levels/level-data-pointers.asm').read_text().split('LevelDataPointersHi:')[0]
 group=re.search(r'; Level '+re.escape(stage_name)+r'\s*\n(.*?)(?=\s*; Level|\Z)',table,re.S)[1]
 area_pointers=re.findall(r'\.db <(LevelData_\w+)',group)
+if args.stage not in (2,5,8,11,14,17):
+ placements={}
+ for area,target in enumerate(area_pointers):
+  if target!=f'LevelData_{stage_name.replace("-","_")}_Area{area}':continue
+  source=folder/f'{stage_name}-area{area}-enemies.asm'
+  if not source.is_file():continue
+  horizontal='LevelDirection_Horizontal' in (folder/f'{stage_name}-area{area}.asm').read_text()
+  page=0;nodes={}
+  for line in source.read_text().splitlines():
+   m=re.search(r'; Page ([0-9A-F]+)',line)
+   if m:page=int(m[1],16)
+   m=re.search(r'enemy \$([0-9A-F]+), \$([0-9A-F]+), Enemy_(Birdo|CrystalBall|HawkmouthLeft)',line)
+   if m:nodes[m[3]]=(int(m[1],16)*16+(page*256 if horizontal else 0),int(m[2],16)*16+(0 if horizontal else page*240))
+  if 'CrystalBall' in nodes and 'HawkmouthLeft' in nodes:placements[area]=nodes
+ assert len(placements)==1,placements
+ area,nodes=next(iter(placements.items()));anchor=nodes.get('Birdo',nodes['CrystalBall'])
+ exit_horizontal='LevelDirection_Horizontal' in (folder/f'{stage_name}-area{area}.asm').read_text()
+ observed['authored_exit']={'area':area,'placements':nodes,'horizontal':exit_horizontal}
+ cmd('smb2_coop_actor',player=2,area=area,x=max(16,anchor[0]-64),y=anchor[1],invulnerability=255)
+ room=world()['actors'][1]['room']
+ cmd('smb2_coop_actor',player=4,state=7)
+ if 'Birdo' in nodes:
+  birdo=wait_for(lambda:next((o for o in objects(room) if o['type']==0x1c and o['state']==1),None),180,'authored Birdo activation')
+  observed['birdo']=birdo
+  cmd('menu',**{'open':True})
+  cmd('smb2_coop_object',room=room,slot=birdo['slot'],health=255,damage=True)
+  save('birdo-defeat-pending');cmd('menu',**{'open':False})
+  advance(120)
+ observed['forced']={'Birdo_damage':'Birdo' in nodes,'individual_dying_state':True,'crystal_pickup_forced':False,'completion_flags_set':False}
+ # The crystal uses the original B-button lift/consume handler, including
+ # crystals which start attached to Birdo. Never set the mouth-open flag.
+ cx,cy=nodes['CrystalBall']
+ cmd('smb2_coop_actor',player=2,x=cx,y=cy-48,state=0,invulnerability=255)
+ crystal=wait_for(lambda:next((o for o in objects(room) if o['type']==0x44 and o['state']==1),None),180,'authored crystal activation')
+ advance(32)
+ crystal=next(o for o in objects(room) if o['type']==0x44 and o['state']==1)
+ observed['crystal_before']=crystal
+ cmd('menu',**{'open':True})
+ cmd('smb2_coop_actor',player=2,x=crystal['x'],y=crystal['y']-32,state=0,invulnerability=255)
+ save('crystal-pickup-pending');cmd('menu',**{'open':False})
+ advance(4);hold(2,'b',8)
+ wait_for(lambda:room_byte(room,SYMBOLS['CrystalAndHawkmouthOpenSize'])>0,180,'native B crystal collection')
+ observed['crystal_collected']=objects(room)
+ assert not any(o['type']==0x44 and o['state']==1 for o in observed['crystal_collected'])
+ hx,hy=nodes['HawkmouthLeft']
+ cmd('smb2_coop_actor',player=2,x=max(16,hx-64),y=hy,state=0,invulnerability=255)
+ hawk=wait_for(lambda:next((o for o in objects(room) if o['type']==0x43 and o['state']==1),None),180,'authored exit Hawkmouth activation')
+ # Native Hawkmouth pauses its opening animation while any part is offscreen.
+ # Approach it after collection before requiring the fully open native mouth.
+ wait_for(lambda:room_byte(room,SYMBOLS['CrystalAndHawkmouthOpenSize'])==0x30,240,'native Hawkmouth opening after approach')
+ wait_for(lambda:world()['actors'][3]['fallen'],360,'native individual fall')
+ cmd('menu',**{'open':True})
+ cmd('smb2_coop_actor',player=2,x=hawk['x']+8,y=hawk['y']+16,state=0,invulnerability=255)
+ save('hawk-entry-pending');cmd('menu',**{'open':False})
+ finish_stage('Birdo/crystal/Hawkmouth' if 'Birdo' in nodes else 'crystal/Hawkmouth')
+ close();atexit.unregister(close);raise SystemExit(0)
 boss_types={'Mouser':0x1d,'Tryclyde':0x1f,'Fryguy':0x2a,'Clawgrip':0x21}
 spawn=None
 for source in sorted(folder.glob('*-enemies.asm')):
@@ -149,19 +228,5 @@ cmd('screenshot',layer='picture',path=str(out/'boss-door.png'))
 wait_for(lambda:world()['actors'][3]['fallen'],360,'native individual fall below the room')
 cmd('smb2_coop_actor',player=2,x=door['x'],y=door['y'],state=0,invulnerability=255)
 advance(4);save('boss-door-pending');hold(2,'up')
-wait_for(lambda:world()['progressing'],180,'native stage-exit door')
-observed['after_boss_door']=world()
-assert observed['after_boss_door']['finisher']==2,observed['after_boss_door']
-advance(220);save('bonus-pending')
-before_bonus=cmd('read_ram',addr=0x29,len=3)['hex']
-hold(1,'a');advance(40)
-assert cmd('read_ram',addr=0x29,len=3)['hex']==before_bonus,'Another player must not stop the finisher reels'
-for _ in range(3):hold(2,'a');advance(60)
-assert cmd('read_ram',addr=0x29,len=3)['hex']=='000000','The actual finisher must stop all three native reels'
-wait_for(lambda:world()['ready'] and all(a['level']==args.stage+1 for a in world()['actors']),1800,'native next-world campaign entry')
-observed['next_stage']=world()
-assert all(not a['fallen'] for a in observed['next_stage']['actors']),observed['next_stage']
-assert [a['character'] for a in observed['next_stage']['actors']]==[0,3,2,1]
-(out/'passed.json').write_text(json.dumps({'passed':True,'stage':args.stage,'boss':boss_name,'binary_sha256':hashlib.sha256(exe.read_bytes()).hexdigest(),'forced_damage':True,'scope':'native boss activation/music/phase/death, original terrain stage door, finisher bonus and whole-team next-world revival'},indent=2))
-print('PASS',stage_name,boss_name,'native phase/death, original stage door, P2 bonus and whole-team next-world revival',flush=True)
+finish_stage(boss_name)
 close();atexit.unregister(close)

@@ -25,7 +25,7 @@
 #define PREFIX "super-mario-bros-2.coop."
 #define MAX_ROOMS 64
 #define OBJECTS 127 /* Object/player collision indices must stay below signed $80. */
-#define WORLD_VERSION 13
+#define WORLD_VERSION 14
 #define OBJECT_ENUM(n) O_##n,
 enum {SMB2_OBJECT_FIELDS(OBJECT_ENUM) OBJECT_FIELDS};
 #define OBJECT_ADDRESS(n) SMB2_##n,
@@ -57,6 +57,7 @@ typedef struct {
     uint8_t data[PLAYER_BYTES], previous, pressed, room, fallen;
     uint8_t return_room; /* Main-room ID plus one; each visit keeps its own origin. */
     uint8_t standing_on, held_by, carrying;
+    uint8_t exit_page_valid,exit_page; /* Authored Hawkmouth pointer pending transition. */
     uint32_t released_step;
     uint8_t transferring, transfer[OBJECT_FIELDS];
     uint8_t transfer_owner;
@@ -117,6 +118,8 @@ static uint32_t composite[640*480], view[256*240];
 static uint8_t opaque[256*240];
 static uint64_t rendered_frame = UINT64_MAX;
 static unsigned rendered_views;
+static uint8_t room_object(const Room *r,unsigned field,unsigned slot);
+static void capture_exit_page(unsigned seat);
 
 static uint8_t prg(unsigned bank, unsigned address) {
     return assets[bank * 0x4000 + (address & 0x3fff)];
@@ -534,7 +537,10 @@ static bool enter_area(Actor *a,CycModRegs *regs) {
 }
 static bool transition_actor(Actor *a,CycModRegs *regs) {
     /* The original controller has requested a real authored area pointer. */
-    if(!call(SMB2_SetAreaStartPage,regs)||!call(SMB2_FollowCurrentAreaPointer,regs))return false;
+    if(a->exit_page_valid)poke(SMB2_CurrentLevelPage,a->exit_page);
+    else if(!call(SMB2_SetAreaStartPage,regs))return false;
+    if(!call(SMB2_FollowCurrentAreaPointer,regs))return false;
+    a->exit_page_valid=a->exit_page=0;
     return enter_area(a,regs);
 }
 static bool graphics(Actor *a, CycModRegs *regs) {
@@ -1154,6 +1160,8 @@ static int area_reset(uint16_t address) {
     (void)address;
     if(!world_scope&&!actor_scope&&!world.primary_binding)return 0;
     Actor *a=&world.actor[object_context.active?object_context.seat:world_scope?world_owner:actor_scope?actor_owner:0];
+    a->exit_page_valid=0;
+    capture_exit_page((unsigned)(a-world.actor));
     unsigned carried=ram()[SMB2_ObjectBeingCarriedIndex];
     a->transfer_key=0;
     if(ram()[SMB2_HoldingItem]&&carried<OBJECTS&&OBJ(EnemyState,carried)==1) {
@@ -1206,12 +1214,36 @@ static int campaign_input(uint16_t address) {
     }
     return 0; /* Keep native polling, edge filtering and button semantics. */
 }
+static void capture_exit_page(unsigned seat) {
+    Actor *a=&world.actor[seat];const Room *r=&world.room[a->room];
+    for(unsigned s=0;s<OBJECTS;++s) {
+        unsigned type=room_object(r,O_ObjectType,s);
+        if(r->exit_owner[s]!=seat+1||!room_object(r,O_EnemyState,s)||
+           (type!=0x42&&type!=0x43&&type!=0x2d))continue;
+        /* Swallowing can move a character across a page boundary. The
+         * authored destination belongs to the Hawkmouth which claimed the
+         * exit, not that character's subsequent animation position. */
+        unsigned page=room_object(r,O_ObjectXHi,s);
+        if(!r->ram[SMB2_IsHorizontalLevel])page=(room_object(r,O_ObjectYHi,s)*256+room_object(r,O_ObjectYLo,s))/240;
+        a->exit_page=(uint8_t)page;a->exit_page_valid=1;return;
+    }
+}
+static int campaign_exit_page(uint16_t address) {
+    (void)address;
+    /* The native campaign driver clears GameMode before Bonus Chance. The
+     * recorded handoff remains pending until its original pointer is used. */
+    if(!enabled||!world.progressing||ram()[SMB2_CurrentLevel]!=world.level)return 0;
+    const Actor *a=&world.actor[world.finisher];
+    if(a->exit_page_valid)poke(SMB2_CurrentLevelPage,a->exit_page);
+    return 0; /* The original pointer lookup still executes. */
+}
 static int campaign_driver(uint16_t address) {
     (void)address;
     /* P1's native jar handler deliberately unwinds past RunFrame_Common.
      * Catch its actual mode boundary too, including a warp to the same world. */
     unsigned mode=ram()[SMB2_GameMode];
     if(enabled&&world.started&&!world.progressing&&!actor_scope&&!world_scope&&(mode==3||mode==4)) {
+        if(mode==3)capture_exit_page(0);
         world.progressing=1;world.finisher=0;world.pending_mode=0;
         world.primary_binding=0;object_limits(false);rendered_frame=UINT64_MAX;
     }
@@ -1220,6 +1252,7 @@ static int campaign_driver(uint16_t address) {
 static void handoff_progression(void) {
     unsigned seat=world.pending_seat,mode=world.pending_mode;
     Actor *a=&world.actor[seat];const Room *r=&world.room[a->room];
+    if(mode==3)capture_exit_page(seat);
     /* The existing campaign driver resumes with the actual finisher's room and
      * authored exit pointers. Keep its live CPU stack and its one hardware clock. */
     put_bytes(0x14,r->ram+0x14,0xec);put_bytes(0x300,r->ram+0x300,0x500);
@@ -1370,6 +1403,7 @@ void smb2_coop_play_init(bool active) {
     nes_mod_set_function_hook_enabled(PREFIX "destroy",enabled);
     nes_mod_set_function_hook_enabled(PREFIX "campaign-input",enabled);
     nes_mod_set_function_hook_enabled(PREFIX "campaign-driver",enabled);
+    nes_mod_set_function_hook_enabled(PREFIX "campaign-exit-page",enabled);
     const char *physics[]={"physics-x","physics-y","physics-x-copy","physics-y-copy"};
     for(unsigned i=0;i<4;++i) {char id[100];snprintf(id,sizeof id,PREFIX "%s",physics[i]);nes_mod_set_function_hook_enabled(id,enabled);}
 }
@@ -1510,8 +1544,8 @@ void smb2_coop_play_debug(int id) {
     n+=(size_t)snprintf(fields+n,sizeof fields-n,"],\"links\":[");
     for(unsigned p=0;p<world.count;++p) {
         const Actor *a=&world.actor[p];
-        n+=(size_t)snprintf(fields+n,sizeof fields-n,"%s{\"seat\":%u,\"standing_on\":%u,\"held_by\":%u,\"carrying\":%u,\"vx\":%d,\"vy\":%d,\"size\":%u,\"state_timer\":%u}",
-            p?",":"",p+1,a->standing_on,a->held_by,a->carrying,(int8_t)a->data[P_PlayerXVelocity],(int8_t)a->data[P_PlayerYVelocity],a->data[P_PlayerCurrentSize],a->data[P_PlayerStateTimer]);
+        n+=(size_t)snprintf(fields+n,sizeof fields-n,"%s{\"seat\":%u,\"standing_on\":%u,\"held_by\":%u,\"carrying\":%u,\"vx\":%d,\"vy\":%d,\"size\":%u,\"state_timer\":%u,\"exit_page_pending\":%u,\"exit_page\":%u}",
+            p?",":"",p+1,a->standing_on,a->held_by,a->carrying,(int8_t)a->data[P_PlayerXVelocity],(int8_t)a->data[P_PlayerYVelocity],a->data[P_PlayerCurrentSize],a->data[P_PlayerStateTimer],a->exit_page_valid,a->exit_page);
     }
     snprintf(fields+n,sizeof fields-n,"]");cyc_tcp_ok(id,fields);
 }
@@ -1726,7 +1760,8 @@ static int validate(const uint8_t *in,int length) {
     unsigned characters=0;
     for(unsigned p=0;ok&&p<v->count;++p) {
         const Actor *a=&v->actor[p];unsigned c=a->data[P_CurrentCharacter];
-        ok=a->room<v->rooms&&a->fallen<=1&&a->transferring<=1&&
+        ok=a->room<v->rooms&&a->fallen<=1&&a->transferring<=1&&a->exit_page_valid<=1&&
+           a->exit_page<10&&
            (!a->transferring||(a->transfer[O_EnemyState]>=1&&a->transfer[O_EnemyState]<=7&&
                                a->transfer[O_ObjectType]<=0x4a))&&c<4&&!(characters&(1u<<c))&&
            a->data[P_PlayerCurrentSize]<=1&&a->data[P_PlayerMaxHealth]<=2&&
@@ -1792,6 +1827,7 @@ NES_MOD_CONSTRUCTOR(register_coop_play) {
     nes_mod_register_function_entry_plugin(PREFIX "player-contacts",SMB2_CheckObjectCollision_Loop,player_contacts);
     nes_mod_register_function_entry_plugin(PREFIX "campaign-input",SMB2_UpdateJoypads_Loop,campaign_input);
     nes_mod_register_function_entry_plugin(PREFIX "campaign-driver",SMB2_ResetAreaAndProcessGameMode,campaign_driver);
+    nes_mod_register_function_entry_plugin(PREFIX "campaign-exit-page",SMB2_FollowCurrentAreaPointer,campaign_exit_page);
     nes_mod_register_function_entry_plugin(PREFIX "bounds",SMB2_HandleEnemyScreenBounds,object_bounds);
     nes_mod_register_function_entry_plugin(PREFIX "destroy",SMB2_EnemyDestroy,object_destroy);
     nes_mod_register_function_entry_plugin(PREFIX "physics-x",SMB2_ApplyObjectPhysicsX,object_physics);

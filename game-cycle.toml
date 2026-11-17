@@ -119,6 +119,12 @@ length = 16
 crc32 = 0x2B48873B
 
 [[mod_function_hook]]
+id = "super-mario-bros-2.coop.campaign-exit-page"
+addr = 0xF6A1
+length = 16
+crc32 = 0xFD6C24DF
+
+[[mod_function_hook]]
 id = "super-mario-bros-2.coop.selection-draw"
 addr = 0xE3A2
 length = 16
