@@ -3,17 +3,21 @@
 #include "cycle_bridge.h"
 #include "game_widescreen.h"
 #include "cyc_ring.h"
+#include "smb2_coop.h"
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 static FILE *stats_file;
 static void close_stats(void) {if(stats_file)fclose(stats_file);stats_file=NULL;}
-static void power_on(void *ctx) {(void)ctx;smb2_cycle_init();game_widescreen_init();}
+static void power_on(void *ctx) {(void)ctx;smb2_cycle_init();game_widescreen_init();smb2_coop_init();}
 static void frame_begin(void *ctx) {(void)ctx;smb2_cycle_sync();}
 static void frame_end(void *ctx) {(void)ctx;smb2_cycle_sync();int w,h;cyc_render_present(&w,&h);if(stats_file)game_widescreen_cycle_stats(stats_file,cyc_ring_frame);}
 static bool option(void *ctx,const char *key,const char *value) {
     (void)ctx;
+    if(!strcmp(key,"--coop-players")) {
+        return value && value[0]>='1' && value[0]<='4' && !value[1] && smb2_coop_configure((unsigned)(value[0]-'0'));
+    }
     if(!strcmp(key,"--smb2-frame-stats")) {
         stats_file=fopen(value,"w");if(!stats_file)return false;
         fputs("frame,width,horizontal,subarea,terrain_samples,terrain_errors,residents,extra_spawns,resident_updates,mod_calls,mod_failures,latches\n",stats_file);
@@ -33,9 +37,11 @@ void debug_server_send_fmt(const char *format,...) {
     *end=0;cyc_tcp_ok(id,fields+1);
 }
 static void tcp_state(int id,const char *line) {(void)line;smb2_cycle_sync();int w,h;cyc_render_present(&w,&h);game_widescreen_debug("smb2_ws_state",id);}
-static void tcp_setup(void *ctx) {(void)ctx;cyc_tcp_register("smb2_ws_state","widescreen terrain, viewport and resident diagnostics",tcp_state);}
+static void tcp_coop(int id,const char *line) {(void)line;smb2_coop_debug(id);}
+static void tcp_setup(void *ctx) {(void)ctx;cyc_tcp_register("smb2_ws_state","widescreen terrain, viewport and resident diagnostics",tcp_state);cyc_tcp_register("smb2_coop_state","co-op roster and selection state",tcp_coop);}
 const CycHostExtras *cyc_host_extras(void) {
     static const CycHostOption options[]={
+        {"--coop-players",true,"1|2|3|4: co-op development roster"},
         {"--widescreen",true,"fit|16:9|21:9|32:9|off"},
         {"--widescreen-hud",true,"edges|center"},
         {"--widescreen-enemies",true,"viewport|native"},

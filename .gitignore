@@ -51,3 +51,6 @@ build-cycle/
 build-legacy/
 cycle-evidence/
 *.cycstate
+
+build-coop/
+qa-coop/

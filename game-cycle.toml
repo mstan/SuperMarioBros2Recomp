@@ -5,6 +5,30 @@ console = "nes"
 cycle_accurate = true
 
 [[mod_function_hook]]
+id = "super-mario-bros-2.coop.selection"
+addr = 0xE288
+length = 16
+crc32 = 0x2B48873B
+
+[[mod_function_hook]]
+id = "super-mario-bros-2.coop.selection-draw"
+addr = 0xE3A2
+length = 16
+crc32 = 0x54F69A1F
+
+[[mod_function_hook]]
+id = "super-mario-bros-2.coop.selection-input"
+addr = 0xE3A5
+length = 16
+crc32 = 0xAC80C200
+
+[[mod_function_hook]]
+id = "super-mario-bros-2.coop.selection-end"
+addr = 0xE3F8
+length = 16
+crc32 = 0x4D6D4917
+
+[[mod_function_hook]]
 id = "super-mario-bros-2.widescreen.spawn"
 addr = 0x8256
 length = 16

@@ -3,6 +3,30 @@
 Native recompilation of **Super Mario Bros. 2 (USA)**, the Doki Doki Panic-derived
 game. Supply your own USA PRG0 ROM (payload CRC32 `57AC67AF`). ROMs are not included.
 
+## Co-op development branch
+
+The `feat/four-player-coop` branch currently implements sequential native
+character selection for two to four logical input seats. Enable **Co-op
+Development Preview** in Mods and select the player count. Each player confirms
+with A; left/right skips claimed characters. Confirmed cursors and portraits
+remain visible. Characters stay assigned through subsequent stage entries and
+retries. Change the party size in the launcher before starting a new game.
+
+**Simultaneous multiplayer gameplay is not implemented yet.** After selection,
+only P1 enters the original single-player game. Independent player/room
+simulation, split-screen composition, online personal views, teammate
+interactions and shared progression remain under development. The preview is
+disabled by default and is not a multiplayer release.
+
+The dependency-free roster/layout tests build with
+`cmake -S tests -B build-coop/tests`, followed by the normal build and CTest
+commands. `tests/smb2_coop_probe.py --exe <cycle executable> --rom <USA ROM>
+--out <new disposable directory>` verifies one through four seats in the built
+game, native/interpreter equivalence, persisted Mods activation, exact
+mid-selection save/load, and rejection of inconsistent roster snapshots. All
+probes are headless and preserve player saves/settings. The 4:3 layout helper
+is tested but is not yet connected to gameplay rendering.
+
 ## Downloads
 
 Get Windows x64 ZIPs and the Linux x86_64 AppImage from
