@@ -1,8 +1,9 @@
-"""Original carpet controls, platform lifetime and independent rocket travel.
+"""Original carpets, falling logs, whale spouts and independent rocket travel.
 
 Uses finite guest-frame workloads, real SDL action rows and isolated profiles.
-Enemy stun and positions are forced; pickup, riding, jump, handoff and expiry
-must execute their original handlers. No desktop automation or elapsed kills.
+Enemy stun and positions are forced; pickup, riding, jump, handoff, contact,
+cycles and expiry must execute their original handlers. No desktop automation
+or elapsed kills.
 """
 import argparse,atexit,json,os,re,shutil,socket,subprocess,time,hashlib
 from pathlib import Path
@@ -15,8 +16,11 @@ ap.add_argument('--rom',type=Path,required=True)
 ap.add_argument('--out',type=Path,required=True)
 ap.add_argument('--rocket',action='store_true',help='Use the authored4-2 rocket and native passenger drop instead of the carpet')
 ap.add_argument('--rocket-cached',action='store_true',help='With --rocket: preserve an existing actor in the occupied destination room')
+ap.add_argument('--falling-log',action='store_true',help='Use the authored5-1 log, two riders, underside contact and native cycle')
+ap.add_argument('--whale',action='store_true',help='Use the authored4-2 whale spout, native riding, side damage and cycle')
 args=ap.parse_args()
 if args.rocket_cached and not args.rocket:ap.error('--rocket-cached requires --rocket')
+if sum((args.rocket,args.falling_log,args.whale))>1:ap.error('Select one platform mechanic per run')
 exe=args.exe.resolve();out=args.out.resolve();out.mkdir(parents=True,exist_ok=False)
 shutil.copytree(exe.parent/'mods/packages',out/'mods/packages')
 (out/'config.ini').write_text('[Audio]\nEnabled=1\nVolume=0\n[Video]\nFullscreen=0\n')
@@ -135,6 +139,79 @@ def rocket_case():
 
 if args.rocket:
  rocket_case();close();atexit.unregister(close);raise SystemExit(0)
+
+def platform_cycle_case():
+ log_case=args.falling_log
+ stage,area,enemy,name=(12,1,0x3b,'FallingLogs') if log_case else (10,2,0x28,'WhaleSpout')
+ stage_name=f'{stage//3+1}-{stage%3+1}'
+ source=ROOT/'disasm/smb2/src/levels'/str(stage//3+1)/stage_name/f'{stage_name}-area{area}-enemies.asm'
+ page=0
+ for line in source.read_text().splitlines():
+  m=re.search(r'; Page ([0-9A-F]+)',line)
+  if m:page=int(m[1],16)
+  m=re.search(r'enemy \$([0-9A-F]+), \$([0-9A-F]+), Enemy_'+name,line)
+  if m:x=page*256+int(m[1],16)*16;y=int(m[2],16)*16;break
+ else:raise AssertionError(('Missing authored platform',source))
+ observed['authored']={'stage':stage,'area':area,'enemy':name,'x':x,'y':y}
+ observed['forced']={'stage_room_and_positions':True,'invulnerability_for_riding':True,'health_for_damage_control':not log_case,'platform_phase_motion_contact_or_cycle':False}
+ advance(180);hold(1,'start',4);advance(120)
+ for addr,val in ((0x4e7,stage),(0x531,stage),(0x635,stage//3)):cmd('write_ram',addr=addr,val=val)
+ for player in range(1,5):hold(player,'a',4);advance(80)
+ wait_for(lambda:world()['ready'],1800,'native campaign entry')
+ for player in range(1,5):cmd('smb2_coop_actor',player=player,invulnerability=255)
+ cmd('smb2_coop_actor',player=2,area=area,x=x-64,y=y-32 if log_case else 96,invulnerability=255)
+ room=world()['actors'][1]['room']
+ obj=wait_for(lambda:next((o for o in objects(room) if o['type']==enemy and o['x']==x and (log_case or 112<=o['y']<=144)),None),180,'authored native platform activation')
+ cmd('menu',**{'open':True})
+ obj=next(o for o in objects(room) if o['slot']==obj['slot'])
+ slot,identity=obj['slot'],obj['source']
+ def platform():return next(o for o in objects(room) if o['slot']==slot and o['type']==enemy and o['state']==1)
+ def inspect(label):
+  observed[label]={'world':world(),'object':platform()}
+  assert sum(o['type']==enemy and o['source']==identity for o in objects(room))==1,'An authored platform must stay unique'
+  return observed[label]
+ for player,dx in ((2,-4),(3,12)):
+  kw={'area':area} if player==3 else {}
+  cmd('smb2_coop_actor',player=player,x=obj['x']+dx,y=obj['y']-32,state=0,invulnerability=255,**kw)
+ before=inspect('riding_before');save('platform-riding-pending')
+ cmd('menu',**{'open':False});advance(24 if log_case else 12);cmd('menu',**{'open':True})
+ after=inspect('riding_after');w=after['world'];a=w['actors'];o=after['object']
+ assert o['updates']-before['object']['updates']==w['steps']-before['world']['steps'],'One native update per world step, including overlapping views'
+ assert a[0]['area']==a[3]['area']==0 and a[1]['room']==a[2]['room'] and not w['progressing'],w
+ assert abs((o['y']-a[1]['y'])-(31 if log_case else 29))<=2,(o,a)
+ if log_case:
+  assert abs(o['y']-a[2]['y']-31)<=2,(o,a)
+  # Test the other player BELOW the log, where they cannot inherit a landing.
+  cmd('smb2_coop_actor',player=3,x=o['x']+12,y=o['y']+12,state=0,invulnerability=255)
+ else:
+  assert a[1]['y']<before['world']['actors'][1]['y']-8 and a[2]['y']>=before['world']['actors'][2]['y'],(before,after)
+  # Remove only damage protection and position the side-contact prerequisite.
+  # The native spout contact must invoke DamagePlayer and reduce P3's health.
+  cmd('smb2_coop_actor',player=3,x=o['x'],y=o['y']+16,state=0,invulnerability=0,health=31)
+ pending=inspect('contact_before');save('platform-contact-pending')
+ cmd('menu',**{'open':False});advance(12);cmd('menu',**{'open':True})
+ after_contact=inspect('contact_after');a=after_contact['world']['actors']
+ if log_case:
+  assert a[2]['y']>=pending['world']['actors'][2]['y'] and a[1]['y']<a[2]['y']-24,(pending,after_contact)
+ else:
+  assert a[2]['health']<31 and all(a[p]['health']==31 for p in (0,1,3)),after_contact
+ cmd('menu',**{'open':False});advance(4);hold(2,'b',8);advance(12)
+ assert not world()['actors'][1]['holding'],'The original unliftable platform must not become a held item'
+ if log_case:
+  wait_for(lambda:platform()['phase_mode']==1,240,'native falling-log descent')
+  save('platform-cycle-pending')
+  wait_for(lambda:platform()['phase_mode']==0,400,'native falling-log reset')
+ else:
+  wait_for(lambda:platform()['y']==224,256,'native whale-spout dormant phase')
+  save('platform-cycle-pending')
+  wait_for(lambda:platform()['y']<144,180,'native whale-spout repeat rise')
+ cmd('menu',**{'open':True});inspect('cycle_after')
+ cmd('screenshot',layer='picture',path=str(out/'platform-cycle.png'))
+ (out/'passed.json').write_text(json.dumps({'passed':True,'mechanic':name,'forced':observed['forced'],'binary_sha256':hashlib.sha256(exe.read_bytes()).hexdigest(),'scope':'original authored activation, native platform motion/contact, shared identity, single AI tick and native repeat cycle'},indent=2))
+ print('PASS native',name,'riding/contact, shared activation, one update per world step and original cycle',flush=True)
+
+if args.falling_log or args.whale:
+ platform_cycle_case();close();atexit.unregister(close);raise SystemExit(0)
 
 # The first carpet is created by lifting this actual authored Pidgit.
 source=ROOT/'disasm/smb2/src/levels/1/1-2/1-2-area0-enemies.asm'
