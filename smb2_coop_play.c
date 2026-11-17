@@ -59,23 +59,25 @@ typedef struct {
     Packet object[9];
 } Room;
 typedef struct {
+    uint8_t active,stack,slot,room,seat,anchor;
+    uint8_t held,pressed,oam[256];
+    Actor previous;
+} ObjectContext;
+typedef struct {
     uint32_t version, failures, steps;
-    uint8_t started, count, rooms, level;
+    uint8_t started, count, rooms, level, team_retry;
     Actor actor[4];
+    ObjectContext object_binding; /* A native update may straddle a video-frame save. */
     Room room[MAX_ROOMS];
 } World;
 static World world;
+#define object_context (world.object_binding)
 static bool enabled;
 static bool actor_scope;
 static bool world_scope;
 static unsigned world_owner;
+static unsigned actor_owner;
 static uint8_t native_timers_done;
-static struct {
-    bool active;
-    uint8_t stack,slot,room,seat,anchor;
-    uint8_t held,pressed,oam[256];
-    Actor previous;
-} object_context;
 static uint8_t assets[0x40000]; /* Verified loaded PRG + CHR; never serialized. */
 static uint8_t owned[2048];
 static uint32_t composite[640*480], view[256*240];
@@ -109,6 +111,7 @@ static int actor_x(const Actor *a) { return a->data[P_PlayerXHi]*256+a->data[P_P
 static int actor_y(const Actor *a) { return (int16_t)(a->data[P_PlayerYHi]*256+a->data[P_PlayerYLo]); }
 static int clamp(int n, int lo, int hi) { return n < lo ? lo : n > hi ? hi : n; }
 static void camera(Actor *a, const Room *r) {
+    if(a->fallen||a->data[P_PlayerState]==7)return; /* Death falls out of the last live view. */
     if (r->ram[SMB2_IsHorizontalLevel]) {
         a->camera_x = (int16_t)clamp(actor_x(a)-120,0,r->ram[SMB2_CurrentLevelPages]*256);
         a->camera_y = 0;
@@ -235,7 +238,7 @@ static void step_actor(unsigned seat) {
     /* Normal controllers run directly. Running their camera/upload scheduler
      * as well would overwrite the primary room's in-flight scroll work. Jar
      * handlers that return nonlocally retain the real enclosing JSR frame. */
-    actor_scope=true;
+    actor_scope=true;actor_owner=seat;
     cyc_mod_allow_isolated_hooks(true);
     bool nonlocal=a->data[P_PlayerState]==4 || (a->data[P_InJarType] && actor_y(a)<-16);
     bool ok = call(SMB2_SetAreaStartPage,&regs) && bank(0,&regs) &&
@@ -246,7 +249,6 @@ static void step_actor(unsigned seat) {
         r=&world.room[a->room];
         camera(a,r);
         if(ok&&!nonlocal) {push_camera(a);ok=call(SMB2_SetPlayerScreenPosition,&regs);if(ok)pull(a);}
-        if (ram()[SMB2_GameMode]) a->fallen = 1;
         if (ok) ok = graphics(a,&regs);
         if (ok) {
             memcpy(after,ram(),2048);
@@ -385,15 +387,30 @@ static int area_reset(uint16_t address) {
     /* Keep the room and its consumed placements. Only this actor departs. */
     return 1;
 }
+static int lose_life(uint16_t address) {
+    (void)address;
+    if(!enabled||!world.started)return 0;
+    unsigned seat=actor_scope?actor_owner:world_scope?world_owner:0;
+    Actor *a=&world.actor[seat];
+    a->fallen=1;
+    if(ram()[SMB2_HoldingItem]) {
+        unsigned item=ram()[SMB2_ObjectBeingCarriedIndex];
+        if(item<9)poke(SMB2_ObjectBeingCarriedTimer+item,0);
+        poke(SMB2_HoldingItem,0);
+    }
+    poke(SMB2_PlayerLock,1);
+    return 1; /* Individual deaths never enter the native stock/title-card path. */
+}
 static int frame(uint16_t address) {
     (void)address;
     if(actor_scope)return 1; /* Controller wrapper ends here; no duplicate world pass. */
     if(world_scope)return 0;
     const Smb2CoopRoster *roster = smb2_coop_current_roster();
     if (!enabled || !roster || !ram()[SMB2_AreaInitialized]) return 0;
-    if (world.started && world.level != ram()[SMB2_CurrentLevel]) {
+    if (world.started && (world.level != ram()[SMB2_CurrentLevel] ||
+                         (world.team_retry && !ram()[SMB2_GameMode]))) {
         uint32_t failures=world.failures;
-        memset(&world,0,sizeof world);world.version=2;world.failures=failures;
+        memset(&world,0,sizeof world);world.version=4;world.failures=failures;
     }
     unsigned room=current_room();
     if(world.started && room!=world.actor[0].room)
@@ -412,10 +429,17 @@ static int frame(uint16_t address) {
     camera(primary,&world.room[room]);
     native_timers_done=0;
     for(unsigned p=1;p<world.count;++p) step_actor(p);
+    bool all_fallen=true;
+    for(unsigned p=0;p<world.count;++p)if(!world.actor[p].fallen)all_fallen=false;
+    if(all_fallen&&!world.team_retry) {
+        uint8_t stock=(uint8_t)(ram()[SMB2_ExtraLives]-1);
+        poke(SMB2_ExtraLives,stock);poke(SMB2_GameMode,stock?1:2);
+        world.team_retry=1;
+    }
     for(unsigned i=0;i<world.rooms;++i)if(i!=room)controlled_world(i);
     unsigned owner=room_owner(room);
-    bool replaced=owner<world.count&&owner!=0;
-    if(replaced)controlled_world(room);
+    bool replaced=owner!=0;
+    if(replaced&&owner<world.count)controlled_world(room);
     for(unsigned p=replaced?0:1;p<world.count;++p)if(!(native_timers_done&(1u<<p))) {
         const unsigned counters[]={P_PlayerStateTimer,P_FreeSubconsTimer,P_PlayerWalkFrameCounter,P_DamageInvulnTime};
         for(unsigned i=0;i<4;++i)if(world.actor[p].data[counters[i]])--world.actor[p].data[counters[i]];
@@ -429,7 +453,7 @@ static int frame(uint16_t address) {
 }
 
 void smb2_coop_play_init(bool active) {
-    enabled=active; memset(&world,0,sizeof world);world.version=2;
+    enabled=active; memset(&world,0,sizeof world);world.version=4;
     memset(&object_context,0,sizeof object_context);
     cyc_mod_set_return_hook(enabled?object_return:NULL);
     memset(owned,0,sizeof owned);
@@ -445,6 +469,7 @@ void smb2_coop_play_init(bool active) {
     nes_mod_set_function_hook_enabled(PREFIX "frame",enabled);
     nes_mod_set_function_hook_enabled(PREFIX "area-reset",enabled);
     nes_mod_set_function_hook_enabled(PREFIX "object",enabled);
+    nes_mod_set_function_hook_enabled(PREFIX "lose-life",enabled);
 }
 bool smb2_coop_play_active(void) {return enabled;}
 void smb2_coop_play_frame_end(void) {
@@ -453,7 +478,8 @@ void smb2_coop_play_frame_end(void) {
     Room *r=&world.room[i];
     if(r->level!=ram()[SMB2_CurrentLevel] || r->area!=ram()[SMB2_CurrentLevelArea] ||
        r->subarea!=ram()[SMB2_InSubspaceOrJar])return;
-    capture(r);pull(&world.actor[0]);
+    capture(r);
+    if(!object_context.active)pull(&world.actor[0]);
     memcpy(r->palette,cyc_ppu_palette(),32);
     rendered_frame=UINT64_MAX;
 }
@@ -489,7 +515,7 @@ static void render_view(unsigned seat) {
         int mx=r->ram[SMB2_IsHorizontalLevel]?(wx&255)/16:wx/16;
         int my=r->ram[SMB2_IsHorizontalLevel]?wy/16:(wy%240)/16;
         unsigned color=0,group=0;
-        if(page>=0&&page<=r->ram[SMB2_CurrentLevelPages]&&page<10&&mx<16&&my<15) {
+        if(wx>=0&&wy>=0&&page>=0&&page<=r->ram[SMB2_CurrentLevelPages]&&page<10&&mx<16&&my<15) {
             unsigned meta=r->work[page*240+my*16+mx];group=meta>>6;
             unsigned ptr=prg(SMB2_TileQuadPointersLo_BANK,SMB2_TileQuadPointersLo+group)|
                          (prg(SMB2_TileQuadPointersHi_BANK,SMB2_TileQuadPointersHi+group)<<8);
@@ -586,16 +612,28 @@ static int validate(const uint8_t *in,int length) {
     if(!in||length<(int)offsetof(World,room))return 0;
     World *v=malloc(sizeof *v);if(!v)return 0;
     memset(v,0,sizeof *v);memcpy(v,in,offsetof(World,room));
-    bool ok=v->version==2&&v->started<=1&&v->count<=4&&v->rooms<=MAX_ROOMS&&
+    bool ok=v->version==4&&v->started<=1&&v->count<=4&&v->rooms<=MAX_ROOMS&&v->team_retry<=1&&
         (size_t)length==offsetof(World,room)+v->rooms*sizeof(Room)&&
-        (!v->started||(v->count>=2&&v->rooms>0));
-    for(unsigned p=0;ok&&p<v->count;++p)
-        ok=v->actor[p].room<v->rooms&&v->actor[p].fallen<=1&&v->actor[p].data[P_CurrentCharacter]<4&&
-           v->actor[p].data[P_PlayerCurrentSize]<=1&&v->actor[p].data[P_PlayerMaxHealth]<=2;
+        (v->started?(v->count>=2&&v->count==smb2_coop_configured_players()&&v->rooms>0):
+                    (!v->count&&!v->rooms&&!v->team_retry));
+    unsigned characters=0;
+    for(unsigned p=0;ok&&p<v->count;++p) {
+        const Actor *a=&v->actor[p];unsigned c=a->data[P_CurrentCharacter];
+        ok=a->room<v->rooms&&a->fallen<=1&&c<4&&!(characters&(1u<<c))&&
+           a->data[P_PlayerCurrentSize]<=1&&a->data[P_PlayerMaxHealth]<=2&&
+           a->camera_x>=0&&a->camera_x<=2559&&a->camera_y>=0&&a->camera_y<=2559;
+        if(ok)characters|=1u<<c;
+    }
+    const ObjectContext *ctx=&v->object_binding;
+    if(ok)ok=ctx->active<=1&&(!ctx->active||(ctx->room<v->rooms&&ctx->slot<9&&
+        ctx->seat<v->count&&ctx->anchor<v->count&&ctx->previous.data[P_CurrentCharacter]<4&&
+        ctx->previous.data[P_PlayerCurrentSize]<=1&&ctx->previous.data[P_PlayerMaxHealth]<=2));
     if(ok) {
         memcpy(v->room,in+offsetof(World,room),v->rooms*sizeof(Room));
-        for(unsigned r=0;ok&&r<v->rooms;++r)
+        for(unsigned r=0;ok&&r<v->rooms;++r) {
+            if(v->room[r].ram[SMB2_CurrentLevelPages]>=10||v->room[r].ram[SMB2_IsHorizontalLevel]>1)ok=false;
             for(unsigned i=0;i<9;++i)if(v->room[r].object[i].count>64)ok=false;
+        }
     }
     free(v);return ok;
 }
@@ -607,6 +645,7 @@ NES_MOD_CONSTRUCTOR(register_coop_play) {
     nes_mod_register_function_entry_plugin(PREFIX "frame",SMB2_RunFrame_Common,frame);
     nes_mod_register_function_entry_plugin(PREFIX "area-reset",SMB2_DoAreaReset,area_reset);
     nes_mod_register_function_entry_plugin(PREFIX "object",SMB2_HandleEnemyState,object_entry);
+    nes_mod_register_function_entry_plugin(PREFIX "lose-life",SMB2_LoseALife,lose_life);
     nes_mod_register_savestate_hook(PREFIX "world",save,load);
     nes_mod_register_savestate_validator(PREFIX "world",validate);
 }

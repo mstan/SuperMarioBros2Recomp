@@ -26,6 +26,7 @@ static void write_ram(unsigned a, unsigned v) { cyc_mod_poke((uint16_t)a, (uint8
 const Smb2CoopRoster *smb2_coop_current_roster(void) {
     return state.enabled && state.roster.complete ? &state.roster : NULL;
 }
+unsigned smb2_coop_configured_players(void) {return configured;}
 
 bool smb2_coop_configure(unsigned count) {
     if (count < 1 || count > 4) return false;

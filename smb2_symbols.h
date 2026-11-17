@@ -570,6 +570,8 @@
 #define SMB2_LoadCurrentPalette_BANK 3
 #define SMB2_LoadWorldCHRBanks 0xFE16
 #define SMB2_LoadWorldCHRBanks_BANK 7
+#define SMB2_LoseALife 0x8A77
+#define SMB2_LoseALife_BANK 0
 #define SMB2_NextSpriteFlickerSlot 0xF0E9
 #define SMB2_NextSpriteFlickerSlot_BANK 7
 #define SMB2_RenderPlayer 0xF31A

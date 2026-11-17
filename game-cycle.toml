@@ -5,6 +5,12 @@ console = "nes"
 cycle_accurate = true
 
 [[mod_function_hook]]
+id = "super-mario-bros-2.coop.lose-life"
+addr = 0x8A77
+length = 16
+crc32 = 0xB2AE9B95
+
+[[mod_function_hook]]
 id = "super-mario-bros-2.coop.object"
 addr = 0x823D
 length = 16

@@ -83,6 +83,14 @@ def main():
     assert 'incompatible; nothing loaded' in (out/'invalid-roster.log').read_text()
     run('wrong-party-size', ['--coop-players',3,'--frames',1,'--load-state',checkpoint], success=False)
     assert 'incompatible; nothing loaded' in (out/'wrong-party-size.log').read_text()
+    invalid = bytearray((out/'4p-native-end.cycstate').read_bytes())
+    at, record = mod_record(invalid,b'super-mario-bros-2.coop.world')
+    assert record[13] == 4
+    invalid[at+13] = 3  # Valid roster, inconsistent simulation party size.
+    bad = out/'invalid-world-party.cycstate'
+    bad.write_bytes(invalid)
+    run('invalid-world-party', ['--coop-players',4,'--frames',1,'--load-state',bad], success=False)
+    assert 'incompatible; nothing loaded' in (out/'invalid-world-party.log').read_text()
 
     # Exercise persisted Mods activation as well as the developer CLI override.
     mods = out/'mods'

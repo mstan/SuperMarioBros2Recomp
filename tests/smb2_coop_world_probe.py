@@ -5,6 +5,7 @@ import socket
 import subprocess
 import argparse
 import time
+import struct
 from smb2_coop_probe import mod_record
 
 root=Path(__file__).resolve().parents[1]
@@ -14,8 +15,13 @@ parser.add_argument('--rom',type=Path,required=True)
 parser.add_argument('--out',type=Path,required=True)
 parser.add_argument('--rooms',action='store_true')
 parser.add_argument('--pickup',action='store_true',help='Pull original grass in P2 room before P1 arrives; implies --rooms')
+parser.add_argument('--deaths',action='store_true',help='Force native dying states and check individual waiting and one-life team retry')
+parser.add_argument('--first-fallen',type=int,choices=(1,2,3,4),default=2)
+parser.add_argument('--interp-only',action='store_true')
+parser.add_argument('--widescreen',choices=('fit','16:9','21:9','32:9'))
 args=parser.parse_args()
 rooms_mode=args.rooms or args.pickup
+assert not (rooms_mode and args.deaths),'Use separate room and death scenarios'
 out=args.out.resolve()
 out.mkdir(parents=True,exist_ok=False)
 exe=args.exe.resolve()
@@ -31,8 +37,9 @@ with socket.socket() as reserve:
     port=reserve.getsockname()[1]
 log=(out/'run.log').open('w')
 p=subprocess.Popen([str(exe),str(rom),'--coop-players','4','--hidden','--no-save',
-    '--config',str(out/'config.ini'),'--window-input',str(timeline),'--exit-after','2200' if args.pickup else '1900' if rooms_mode else '1500',
-    '--uncapped','--tcp',str(port)],cwd=out,stdout=log,stderr=subprocess.STDOUT,
+    '--config',str(out/'config.ini'),'--window-input',str(timeline),'--exit-after','2400' if args.deaths else '2200' if args.pickup else '1900' if rooms_mode else '1500',
+    '--uncapped','--tcp',str(port)]+(['--interp-only'] if args.interp_only else [])+
+    (['--widescreen',args.widescreen] if args.widescreen else []),cwd=out,stdout=log,stderr=subprocess.STDOUT,
     creationflags=subprocess.CREATE_NO_WINDOW if os.name=='nt' else 0,
     env={**os.environ,'NESRECOMP_NO_LAUNCHER':'1','SDL_AUDIODRIVER':'dummy',
          'SDL_VIDEODRIVER':'dummy','NESRECOMP_REPLAY_DIR':str(out/'diagnostics')})
@@ -63,16 +70,33 @@ while p.poll() is None:
     if frame>=1390 and 'jump' not in observed:
         observed['jump']=request('smb2_coop_world')
         request('screenshot',layer='picture',path=str(out/'split.png'))
+        assert struct.unpack('>II',(out/'split.png').read_bytes()[16:24])==(640,480)
+        if args.widescreen:observed['widescreen']=request('smb2_ws_state')
         request('save_state',path=str(out/'world.cycstate'))
-        if not rooms_mode: break
-        terrain=bytes.fromhex(request('read_ram',addr=0x6000,len=2400)['hex'])
-        doors=[i for i,t in enumerate(terrain) if t in (0x51,0x52,0x83)]
-        assert doors, 'No original door in intro room'
-        observed['doors']=doors
-        offset=doors[-1]
-        dx=(offset%16)*16;dy=(offset//240)*240+((offset%240)//16)*16-16
-        observed['door_position']=[dx,dy]
-        request('smb2_coop_actor',player=2,x=dx,y=dy,invulnerability=255)
+        if not rooms_mode and not args.deaths: break
+        if args.deaths:
+            observed['lives_before']=int(request('read_ram',addr=0x4ed,len=1)['hex'],16)
+            request('smb2_coop_actor',player=args.first_fallen,y=observed['jump']['actors'][args.first_fallen-1]['y']+512,state=7)
+        else:
+            terrain=bytes.fromhex(request('read_ram',addr=0x6000,len=2400)['hex'])
+            doors=[i for i,t in enumerate(terrain) if t in (0x51,0x52,0x83)]
+            assert doors, 'No original door in intro room'
+            observed['doors']=doors
+            offset=doors[-1]
+            dx=(offset%16)*16;dy=(offset//240)*240+((offset%240)//16)*16-16
+            observed['door_position']=[dx,dy]
+            request('smb2_coop_actor',player=2,x=dx,y=dy,invulnerability=255)
+    if args.deaths and frame>=1480 and 'individual_death' not in observed:
+        observed['individual_death']=request('smb2_coop_world')
+        observed['lives_individual']=int(request('read_ram',addr=0x4ed,len=1)['hex'],16)
+        request('save_state',path=str(out/'individual-death.cycstate'))
+        for actor in observed['individual_death']['actors']:
+            if actor['seat']!=args.first_fallen:request('smb2_coop_actor',player=actor['seat'],y=actor['y']+512,state=7)
+    if args.deaths and frame>=2150:
+        observed['retry']=request('smb2_coop_world')
+        observed['lives_retry']=int(request('read_ram',addr=0x4ed,len=1)['hex'],16)
+        request('screenshot',layer='picture',path=str(out/'retry.png'))
+        break
     if rooms_mode and frame>=1520 and 'separated' not in observed:
         observed['separated']=request('smb2_coop_world')
         request('screenshot',layer='picture',path=str(out/'separated.png'))
@@ -105,7 +129,7 @@ while p.poll() is None:
                 'y':item_ram[0x1f+slot]*256+item_ram[0x33+slot],
                 'timer':item_ram[0xa8+slot]}
         break
-if rooms_mode:
+if rooms_mode or args.deaths:
     request('menu',**{'open':True})
     before_restore=request('smb2_coop_world')
     request('save_state',path=str(out/'rooms-paused.cycstate'))
@@ -146,3 +170,12 @@ if rooms_mode:
         assert joined[0]['x']!=joined[1]['x']
         print('PASS: native B-button grass pickup stays consumed after another player joins',flush=True)
         print('PASS: original carried object follows P2 after P1 joins the room',flush=True)
+if args.deaths:
+    fallen=observed['individual_death']['actors'];retry=observed['retry']['actors']
+    assert observed['individual_death']['failures']==0 and observed['retry']['failures']==0
+    assert [a['fallen'] for a in fallen]==[p==args.first_fallen for p in (1,2,3,4)],fallen
+    assert observed['lives_individual']==observed['lives_before']
+    assert observed['lives_retry']==observed['lives_before']-1,observed
+    assert all(not a['fallen'] for a in retry),retry
+    assert [a['character'] for a in retry]==[a['character'] for a in before]
+    print('PASS: native individual death waits without stock loss; full team wipe spends one life and retries all four with the same roster',flush=True)

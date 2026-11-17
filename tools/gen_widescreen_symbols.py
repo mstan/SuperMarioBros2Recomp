@@ -40,6 +40,7 @@ def main():
               'InitializeAreaHorizontal', 'InitializeAreaVertical', 'DoAreaReset',
               'ApplyAreaTransition', 'LoadWorldCHRBanks', 'NextSpriteFlickerSlot',
               'AnimateCHRRoutine', 'SetAreaStartPage', 'RunFrame_Horizontal', 'RunFrame_Vertical'}
+    wanted.add('LoseALife')
     rom = {}; bank = None
     for line in (src/'smb2.lst').read_text().splitlines():
         m = re.search(r'\.include "src/prg-([0-9a-f])-([0-9a-f]).asm"', line)

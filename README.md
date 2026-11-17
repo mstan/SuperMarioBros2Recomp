@@ -24,6 +24,10 @@ activation around all players and a larger shared pool are still required. Broad
 spawn/consumption qualification, teammate interactions, shared progression,
 jars/Subspace and online personal views remain under development. The preview
 is disabled by default and is not a campaign-qualified multiplayer release.
+Individual native deaths wait without spending stock. A full team wipe spends
+one shared life and retries all four with their retained characters. These
+checks force the original dying state; normal damage, continue/game-over and
+the whole campaign still require qualification.
 
 The dependency-free roster/layout tests build with
 `cmake -S tests -B build-coop/tests`, followed by the normal build and CTest
@@ -44,6 +48,9 @@ Add `--pickup` to exercise the original grass pull and check that the carried
 vegetable follows P2 after P1 arrives. Co-op owns the explicit 4:3 split views;
 the single-player widescreen simulation extensions yield while co-op is active,
 without changing the saved widescreen selection.
+Use `--deaths` for individual waiting and team retry; `--first-fallen 1` exercises
+P1's separate native controller path. `--interp-only` and `--widescreen 16:9`
+also work with these runtime scenarios.
 
 ## Downloads
 
