@@ -24,7 +24,7 @@ original nine slots, and activation follows the union of the players' views.
 The four-player runtime check exercises 11 authored objects at once, independent
 movement during P1's room transition, and deduplicated overlaps. Broader
 spawn/consumption qualification, teammate interactions, full campaign progression,
-jars/Subspace and online personal views remain under development. The preview
+general jars and online personal views remain under development. The preview
 is disabled by default and is not a campaign-qualified multiplayer release.
 Individual native deaths wait without spending stock. A full team wipe spends
 one shared life and retries all four with their retained characters. These
@@ -47,7 +47,16 @@ using an available destination slot instead of the original fixed slot five.
 The vegetable fixture checks three doors, occupied cached rooms and a new room,
 with one active item and its original grass remaining consumed. Native door
 animations retain separate entrants, including overlapping entries through the
-same door. Keys, jars, Subspace and other special transitions need further checks.
+same door. Keys, jars and other special transitions need further checks.
+
+Subspace uses the original potion, door, terrain-generation, mushroom and return
+handlers. Generated windows retain their source room and terrain independently;
+visitors keep their own return positions and timers, including overlapping visits
+to the same cached window. Mushroom consumption is shared across rooms. Each
+upgrade raises and restores the whole party's health, including fallen teammates
+who keep waiting. Native potion pickup and throwing have been checked for all
+four characters; mushroom ownership is forced in the upgrade check, so normal
+mushroom pickup and broader campaign reset behavior still need qualification.
 
 The dependency-free roster/layout tests build with
 `cmake -S tests -B build-coop/tests`, followed by the normal build and CTest
@@ -78,6 +87,10 @@ another approaching player and the next stage. `--warp 1|2|3|4` forces the nativ
 jar-entry state, then checks the original world-warp flow and party revival.
 Add `--race` to `--progress 2` or `--progress 4` for simultaneous warp/stage
 requests. `--game-over continue|new` checks retained or fresh roster behavior.
+`--subspace 1|2|3|4` checks authored potion pickup, throwing, native door entry,
+the mushroom handler's shared upgrade, and timed return. With `--subspace 2`,
+add `--subspace-peer separate|overlap` for different windows and both upgrades,
+or staggered visits to the same cached window without another upgrade.
 `--pool` brings all four players through original doors, spreads their cameras,
 checks native actor identities/update counts, and compares the replacement
 object movement against 1,440 original-ROM arithmetic cases. The probes protect

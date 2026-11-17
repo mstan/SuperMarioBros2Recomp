@@ -1844,6 +1844,7 @@ static const Smb2ObjectOperand smb2_object_operands[] = {
 #define SMB2_COOP_SITE_door_cleanup_copy 0x05846u
 #define SMB2_COOP_SITE_door_created 0x03997u
 #define SMB2_COOP_SITE_door_created_copy 0x05874u
+#define SMB2_COOP_SITE_mushroom_identity 0x0509Au
 
 typedef struct {uint32_t offset;uint8_t original,count;} Smb2ObjectLimit;
 static const Smb2ObjectLimit smb2_object_limits[] = {

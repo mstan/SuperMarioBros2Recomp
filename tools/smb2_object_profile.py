@@ -33,6 +33,7 @@ LIMITS = {
     ('DestroyOnscreenEnemies','LDX',8):0,
 }
 SITES = {
+    ('EnemyBehavior_PickUpMushroom','LDX','EnemyVariable'):'mushroom_identity',
     ('loc_BANK0_917C','LDY','ObjectType'):'carried_door_type',
     ('EnemyCollisionBehavior_Door','LDA','ObjectType'):'carried_subspace_door_type',
     ('DoorAnimation_Loop','LDA','EnemyState'):'door_cleanup',

@@ -28,7 +28,12 @@ parser.add_argument('--first-fallen',type=int,choices=(1,2,3,4),default=2)
 parser.add_argument('--interp-only',action='store_true')
 parser.add_argument('--widescreen',choices=('fit','16:9','21:9','32:9'))
 parser.add_argument('--pool',action='store_true',help='Use native doors to bring four players to one room, then test distant activation and overlap')
+parser.add_argument('--subspace',nargs='?',type=int,const=2,choices=(1,2,3,4),help='Seat using an authored potion, native door, mushroom and timed return')
+parser.add_argument('--subspace-peer',choices=('separate','overlap'),help='P3 visits another window or the same cached Subspace; use --subspace 2')
 args=parser.parse_args()
+subspace_delay=240 if args.subspace==1 else 0
+subspace_prefix='' if args.subspace==1 else f'{args.subspace}:'
+subspace_fallen=3 if args.subspace==4 else 4
 deaths_mode=args.deaths or bool(args.game_over)
 progress_delay=400 if args.progress==1 else 0
 wrong_prefix='2:' if args.progress==1 else ''
@@ -41,6 +46,7 @@ assert not(args.doors and (args.pool or pickup_mode)),'Use separate door, pickup
 assert not(args.progress and (rooms_mode or deaths_mode)),'Use a separate campaign scenario'
 assert not(args.warp and (args.progress or rooms_mode or deaths_mode)),'Use a separate warp scenario'
 assert not(args.race and args.progress not in (2,4)),'The race uses --progress 2 or 4'
+assert not(args.subspace_peer and args.subspace!=2),'The Subspace peer case uses --subspace 2'
 out=args.out.resolve()
 out.mkdir(parents=True,exist_ok=False)
 exe=args.exe.resolve()
@@ -60,6 +66,14 @@ timeline.write_text('0 -\n180 START\n182 -\n300 A\n302 -\n380 2:A\n382 2:-\n460 
     (''.join(f'{f+progress_delay} {wrong_prefix}A\n{f+progress_delay+2} {wrong_prefix}-\n' for f in (1990,2020,2050))+
      ''.join(f'{f+progress_delay} {finisher_prefix}A\n{f+progress_delay+2} {finisher_prefix}-\n' for f in (2160,2200,2240)) if args.progress else '')+
     ('1650 2:RIGHT\n1660 2:-\n1800 3:UP\n1808 3:-\n2000 4:UP\n2008 4:-\n' if args.pool else ''))
+if args.subspace:
+    with timeline.open('a') as f:
+        if args.subspace==1:f.write('1420 UP\n1428 -\n')
+        for frame,button in ((1470,'B'),(1570,'B'),(1840,'UP')):
+            f.write(f'{frame+subspace_delay} {subspace_prefix}{button}\n{frame+subspace_delay+8} {subspace_prefix}-\n')
+        if args.subspace_peer:
+            for frame,button in ((1520,'B'),(1620 if args.subspace_peer=='separate' else 1790,'B'),(1890 if args.subspace_peer=='separate' else 2060,'UP')):
+                f.write(f'{frame} 3:{button}\n{frame+8} 3:-\n')
 timeline.write_text(''.join(sorted(timeline.read_text().splitlines(keepends=True),key=lambda line:int(line.split()[0]))))
 (out/'config.ini').write_text('[Audio]\nEnabled=1\nVolume=0\n[Video]\nFullscreen=0\n')
 with socket.socket() as reserve:
@@ -67,7 +81,7 @@ with socket.socket() as reserve:
     port=reserve.getsockname()[1]
 log=(out/'run.log').open('w')
 p=subprocess.Popen([str(exe),str(rom),'--coop-players','4','--hidden','--no-save','--mods-root',str(mods),
-    '--config',str(out/'config.ini'),'--window-input',str(timeline),'--exit-after','4100' if args.game_over=='new' else '3300' if args.game_over else str(3600+progress_delay) if args.progress else '3000' if args.warp else '2800' if args.transfer else '2600' if args.pool else '2400' if deaths_mode or args.doors else '2200' if pickup_mode else '1900' if rooms_mode else '1500',
+    '--config',str(out/'config.ini'),'--window-input',str(timeline),'--exit-after','2800' if args.subspace else '4100' if args.game_over=='new' else '3300' if args.game_over else str(3600+progress_delay) if args.progress else '3000' if args.warp else '2800' if args.transfer else '2600' if args.pool else '2400' if deaths_mode or args.doors else '2200' if pickup_mode else '1900' if rooms_mode else '1500',
     '--uncapped','--tcp',str(port)]+(['--interp-only'] if args.interp_only else [])+
     (['--widescreen',args.widescreen] if args.widescreen else []),cwd=out,stdout=log,stderr=subprocess.STDOUT,
     creationflags=subprocess.CREATE_NO_WINDOW if os.name=='nt' else 0,
@@ -135,7 +149,7 @@ while p.poll() is None:
         assert struct.unpack('>II',(out/'split.png').read_bytes()[16:24])==(640,480)
         if args.widescreen:observed['widescreen']=request('smb2_ws_state')
         request('save_state',path=str(out/'world.cycstate'))
-        if args.progress==1:
+        if args.progress==1 or args.subspace==1:
             terrain=bytes.fromhex(request('read_ram',addr=0x6000,len=2400)['hex'])
             door=door_offsets(terrain)[-1]
             request('smb2_coop_actor',player=1,x=(door%16)*16,y=(door//240)*240+((door%240)//16)*16-16,invulnerability=255)
@@ -143,7 +157,7 @@ while p.poll() is None:
             warp_fallen=2 if args.warp!=2 else 3
             prior=observed['jump']['actors'][warp_fallen-1]
             request('smb2_coop_actor',player=warp_fallen,y=prior['y']+512,state=7)
-        if not rooms_mode and not deaths_mode and not args.progress and not args.warp: break
+        if not rooms_mode and not deaths_mode and not args.progress and not args.warp and not args.subspace: break
         if deaths_mode:
             observed['lives_before']=int(request('read_ram',addr=0x4ed,len=1)['hex'],16)
             request('smb2_coop_actor',player=args.first_fallen,y=observed['jump']['actors'][args.first_fallen-1]['y']+512,state=7)
@@ -156,6 +170,98 @@ while p.poll() is None:
             dx=(offset%16)*16;dy=(offset//240)*240+((offset%240)//16)*16-16
             observed['door_position']=[dx,dy]
             request('smb2_coop_actor',player=2,x=dx,y=dy,invulnerability=255)
+    if args.subspace:
+        seat=args.subspace
+        if frame>=1420+subspace_delay and 'potion_setup' not in observed:
+            if seat!=1:request('smb2_coop_actor',player=seat,area=2)
+            w=request('smb2_coop_world');room=w['actors'][seat-1]['room']
+            assert w['actors'][seat-1]['area']==2,w
+            terrain=bytes.fromhex(request('smb2_coop_room',room=room,addr=0x6000,len=2400)['hex'])
+            potions=[i for i,t in enumerate(terrain) if t==0x49]
+            mushrooms=[i for i,t in enumerate(terrain) if t in (0x41,0x42)]
+            observed['potion_setup']={'world':w,'potions':potions,'mushrooms':mushrooms}
+            assert potions and mushrooms,observed['potion_setup']
+            offset=min(potions,key=lambda i:abs((i%16)*16+(i//240)*256-((mushrooms[0]%16)*16+(mushrooms[0]//240)*256)))
+            x=(offset//240)*256+(offset%16)*16;y=((offset%240)//16)*16-16
+            observed['potion_setup']['position']=[x,y]
+            request('smb2_coop_actor',player=seat,x=x,y=y)
+            prior=w['actors'][subspace_fallen-1]
+            request('smb2_coop_actor',player=subspace_fallen,y=prior['y']+512,state=7)
+        if args.subspace_peer and frame>=1460 and 'peer_setup' not in observed:
+            request('smb2_coop_actor',player=3,area=2)
+            offset=max(observed['potion_setup']['potions'])
+            peer_x=(offset//240)*256+(offset%16)*16;peer_y=((offset%240)//16)*16-16
+            request('smb2_coop_actor',player=3,x=peer_x,y=peer_y)
+            observed['peer_setup']=request('smb2_coop_world')
+        if args.subspace_peer=='overlap' and frame>=1750 and 'peer_relocated' not in observed:
+            assert request('smb2_coop_world')['actors'][2]['holding']
+            x,y=observed['potion_setup']['position']
+            request('smb2_coop_actor',player=3,x=x,y=y)
+            observed['peer_relocated']=request('smb2_coop_world')
+        if args.subspace_peer and frame>=(1860 if args.subspace_peer=='separate' else 2030) and 'peer_door' not in observed:
+            objects=request('smb2_coop_objects',room=room)
+            observed['peer_door']=objects
+            door=min((o for o in objects['objects'] if o['type']==0x3c and o['state']==1),key=lambda o:abs(o['x']-(peer_x if args.subspace_peer=='separate' else observed['potion_setup']['position'][0])))
+            request('smb2_coop_actor',player=3,x=door['x'],y=door['y'])
+        if frame>=1550+subspace_delay and 'potion_pulled' not in observed:
+            observed['potion_pulled']=request('smb2_coop_world')
+            observed['potion_objects']=request('smb2_coop_objects',room=room)
+            assert observed['potion_pulled']['actors'][seat-1]['holding'],observed['potion_pulled']
+            carrier=observed['potion_pulled']['actors'][seat-1]
+            potion=next(o for o in observed['potion_objects']['objects'] if o['slot']==carrier['carried'])
+            assert potion['type']==0x3e and potion['x']==carrier['x'] and abs(potion['y']-carrier['y'])<32,(potion,carrier)
+        if frame>=1810+subspace_delay and 'potion_door' not in observed:
+            objects=request('smb2_coop_objects',room=room)
+            observed['potion_door']=objects
+            door=next(o for o in objects['objects'] if o['type']==0x3c and o['state']==1)
+            request('smb2_coop_actor',player=seat,x=door['x'],y=door['y'])
+        if frame>=1940+subspace_delay and 'in_subspace' not in observed:
+            observed['in_subspace']=request('smb2_coop_world')
+            actor=observed['in_subspace']['actors'][seat-1]
+            assert actor['subarea']==2 and actor['return_room']==room+1,observed['in_subspace']
+            observed['subspace_objects']=request('smb2_coop_objects',room=actor['room'])
+            mushroom=next(o for o in observed['subspace_objects']['objects'] if o['type']==0x3f)
+            request('smb2_coop_actor',player=seat,x=mushroom['x'],y=mushroom['y']-16)
+            # Force ownership only; the original mushroom handler applies the
+            # upgrade/healing and stage consumption, without completion cheats.
+            request('smb2_coop_object',room=actor['room'],slot=mushroom['slot'],carry_by=seat)
+            request('screenshot',layer='picture',path=str(out/'subspace.png'))
+        if frame>=2100+subspace_delay and 'shared_upgrade' not in observed:
+            observed['shared_upgrade']=request('smb2_coop_world')
+            assert all(a['max_health']==1 and a['health']==0x2f for a in observed['shared_upgrade']['actors']),observed['shared_upgrade']
+            assert observed['shared_upgrade']['actors'][subspace_fallen-1]['fallen'],observed['shared_upgrade']
+            request('save_state',path=str(out/'subspace-upgrade.cycstate'))
+        if args.subspace_peer and frame>=2150 and 'peer_visit' not in observed:
+            observed['peer_visit']=request('smb2_coop_world')
+            one,two=observed['peer_visit']['actors'][1:3]
+            assert one['subarea']==two['subarea']==2,observed['peer_visit']
+            assert one['return_room']==two['return_room']==room+1,observed['peer_visit']
+            objects=request('smb2_coop_objects',room=two['room'])
+            observed['peer_subspace_objects']=objects
+            if args.subspace_peer=='separate':
+                assert one['room']!=two['room'],observed['peer_visit']
+                mushroom=next(o for o in objects['objects'] if o['type']==0x3f and o['state']==1)
+                request('smb2_coop_actor',player=3,x=mushroom['x'],y=mushroom['y']-16)
+                request('smb2_coop_object',room=two['room'],slot=mushroom['slot'],carry_by=3)
+            else:
+                assert one['room']==two['room'] and two['subspace_timer']>one['subspace_timer'],observed['peer_visit']
+                assert not any(o['type']==0x3f and o['state']==1 for o in objects['objects']),objects
+        if args.subspace_peer and frame>=2200 and 'peer_result' not in observed:
+            observed['peer_result']=request('smb2_coop_world')
+            cap=2 if args.subspace_peer=='separate' else 1
+            assert all(a['max_health']==cap and a['health']==0x1f+cap*16 for a in observed['peer_result']['actors']),observed['peer_result']
+            request('save_state',path=str(out/'subspace-overlap.cycstate'))
+        if frame>=2420+subspace_delay and 'first_return' not in observed:
+            observed['first_return']=request('smb2_coop_world')
+            if args.subspace_peer=='overlap':
+                assert observed['first_return']['actors'][1]['subarea']==0 and observed['first_return']['actors'][2]['subarea']==2,observed['first_return']
+        if frame>=(2600 if args.subspace_peer else 2420)+subspace_delay and 'subspace_return' not in observed:
+            observed['subspace_return']=request('smb2_coop_world')
+            assert observed['subspace_return']['actors'][seat-1]['room']==room,observed['subspace_return']
+            assert observed['subspace_return']['failures']==0,observed['subspace_return']
+            if args.subspace_peer:
+                assert observed['subspace_return']['actors'][2]['room']==room and observed['subspace_return']['actors'][2]['return_room']==0,observed['subspace_return']
+            break
     if args.progress and frame>=1420 and 'campaign_setup' not in observed:
         observed['campaign_setup']=request('smb2_coop_world')
         fallen=3 if args.race or args.progress==2 else 2
@@ -389,7 +495,7 @@ while p.poll() is None:
         observed['overlap']=request('smb2_coop_objects',room=shared)
         request('save_state',path=str(out/'pool.cycstate'))
         break
-if rooms_mode or deaths_mode or args.progress or args.warp:
+if rooms_mode or deaths_mode or args.progress or args.warp or args.subspace:
     request('menu',**{'open':True})
     before_restore=request('smb2_coop_world')
     request('save_state',path=str(out/'rooms-paused.cycstate'))
@@ -415,6 +521,11 @@ assert before[0]['x']==moved[0]['x']
 assert moved[1]['x']>before[1]['x']
 assert jump[2]['y']!=moved[2]['y']
 print('PASS: four native actors, P2-only horizontal movement and P3-only jump',flush=True)
+if args.subspace:
+    assert observed['subspace_return']['actors'][args.subspace-1]['return_room']==0
+    print('PASS: native potion/door Subspace entry and timed independent return; mushroom handler upgrades/heals living and fallen teammates',flush=True)
+    if args.subspace_peer:
+        print('PASS: distinct Subspace windows and both upgrades' if args.subspace_peer=='separate' else 'PASS: shared cached Subspace, no duplicate upgrade, independent overlapping return timers',flush=True)
 if rooms_mode:
     sep=observed['separated']['actors'];joined=observed['reunited']['actors']
     assert observed['separated']['failures']==0 and observed['reunited']['failures']==0
