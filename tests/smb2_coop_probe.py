@@ -30,6 +30,9 @@ def main():
     ap.add_argument('--out', type=Path, required=True)
     ap.add_argument('--continue-from',type=Path,help='Compare native/interpreter continuation of a current-build co-op world checkpoint')
     ap.add_argument('--widescreen',choices=('fit','16:9','21:9','32:9'),help='Match the checkpoint presentation setting')
+    ap.add_argument('--expect-finisher',type=int,choices=(1,2,3,4),help='Require this bonus owner after checkpoint continuation')
+    ap.add_argument('--expect-level',type=int,help='Require this running level after checkpoint continuation')
+    ap.add_argument('--frames-after',type=int,default=180,help='Finite checkpoint continuation workload')
     args = ap.parse_args()
     exe, rom, out = args.exe.resolve(), args.rom.resolve(), args.out.resolve()
     assert zlib.crc32(rom.read_bytes()[16:]) == 0x57ac67af
@@ -55,7 +58,8 @@ def main():
         data=checkpoint.read_bytes()
         count=mod_record(data,b'super-mario-bros-2.coop.world')[1][13]
         assert count in (2,3,4),'A running multiplayer world is required'
-        end=struct.unpack_from('<I',data,28)[0]+180
+        assert args.frames_after>0
+        end=struct.unpack_from('<I',data,28)[0]+args.frames_after
         for backend in ('native','interpreter'):
             run(backend,['--coop-players',count,'--frames',end,'--load-state',checkpoint,
                          '--hash-out',out/f'{backend}.hash','--screenshot',out/f'{backend}.png',
@@ -65,6 +69,12 @@ def main():
         assert (out/'native.png').read_bytes()==(out/'interpreter.png').read_bytes()
         assert mod_record((out/'native.cycstate').read_bytes(),b'super-mario-bros-2.coop.world')[1]== \
                mod_record((out/'interpreter.cycstate').read_bytes(),b'super-mario-bros-2.coop.world')[1]
+        if args.expect_finisher:
+            result=mod_record((out/'native.cycstate').read_bytes(),b'super-mario-bros-2.coop.world')[1]
+            assert struct.unpack_from('<I',result)[0]>=8 and result[19]==1 and result[20]==args.expect_finisher-1
+        if args.expect_level is not None:
+            result=mod_record((out/'native.cycstate').read_bytes(),b'super-mario-bros-2.coop.world')[1]
+            assert result[12]==1 and result[15]==args.expect_level and not result[19]
         print('PASS: current-world continuation preserves identical native/interpreter hardware hashes, complete world records and pictures',flush=True)
         return
 

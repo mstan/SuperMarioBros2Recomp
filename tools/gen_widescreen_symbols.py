@@ -45,6 +45,9 @@ def main():
     wanted.update(('ApplyObjectPhysicsX','ApplyObjectPhysicsY','ApplyObjectPhysicsX_Bank1','ApplyObjectPhysicsY_Bank1'))
     wanted.update(('HorizontalLevel_CheckScroll','VerticalLevel_CheckScroll','RememberAreaInitialState'))
     wanted.add('CarryObject')
+    wanted.update(('UpdateJoypads_Loop','StartGame','LevelAreaStartIndexes'))
+    wanted.update(('LevelDataPointersLo','LevelDataPointersHi'))
+    wanted.add('ResetAreaAndProcessGameMode')
     rom = {}; bank = None
     for line in (src/'smb2.lst').read_text().splitlines():
         m = re.search(r'\.include "src/prg-([0-9a-f])-([0-9a-f]).asm"', line)

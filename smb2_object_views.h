@@ -35,7 +35,8 @@
     X(EnemyArray_SpawnsDoor) \
     X(ObjectNonSticky) \
     X(ObjectXAcceleration) \
-    X(ObjectYAcceleration)
+    X(ObjectYAcceleration) \
+    X(EndOfLevelDoorPage)
 typedef struct {uint32_t offset;uint8_t field;} Smb2ObjectOperand;
 static const Smb2ObjectOperand smb2_object_operands[] = {
     {0x0095F,0x13},
@@ -443,6 +444,7 @@ static const Smb2ObjectOperand smb2_object_operands[] = {
     {0x044F7,0x8C},
     {0x04500,0x87},
     {0x04504,0x20},
+    {0x04517,0x24},
     {0x0451A,0x81},
     {0x0451E,0x83},
     {0x04521,0x82},
@@ -492,6 +494,8 @@ static const Smb2ObjectOperand smb2_object_operands[] = {
     {0x047B6,0x20},
     {0x047BB,0x8C},
     {0x047C3,0x8D},
+    {0x047D9,0x24},
+    {0x047F9,0x24},
     {0x04814,0x8D},
     {0x04842,0x8D},
     {0x0484D,0x20},
@@ -662,6 +666,7 @@ static const Smb2ObjectOperand smb2_object_operands[] = {
     {0x04F68,0x89},
     {0x04F6C,0x1A},
     {0x04F6F,0x81},
+    {0x04F71,0x24},
     {0x04F7F,0x85},
     {0x04F85,0x8A},
     {0x04F8A,0x88},
@@ -1344,6 +1349,7 @@ static const Smb2ObjectOperand smb2_object_operands[] = {
     {0x06C8F,0x8E},
     {0x06C91,0x1A},
     {0x06CA8,0x82},
+    {0x06CAA,0x24},
     {0x06CAF,0x06},
     {0x06CB4,0x0D},
     {0x06CB9,0x18},
@@ -1488,6 +1494,7 @@ static const Smb2ObjectOperand smb2_object_operands[] = {
     {0x071CA,0x86},
     {0x071D2,0x1A},
     {0x071D5,0x81},
+    {0x071D7,0x24},
     {0x071DF,0x90},
     {0x071E3,0x1A},
     {0x071EA,0x8C},

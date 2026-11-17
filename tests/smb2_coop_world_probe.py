@@ -19,17 +19,28 @@ parser.add_argument('--rooms',action='store_true')
 parser.add_argument('--pickup',action='store_true',help='Pull original grass in P2 room before P1 arrives; implies --rooms')
 parser.add_argument('--transfer',action='store_true',help='Carry one native grass object through three doors into cached and new rooms')
 parser.add_argument('--doors',action='store_true',help='Overlap two native door animations without erasing or borrowing another entrant')
+parser.add_argument('--progress',type=int,choices=(1,2,3,4),help='Force boss/prerequisite setup, then use native hawkmouth, bonus and next-stage handlers')
+parser.add_argument('--warp',type=int,choices=(1,2,3,4),help='Force native warp-jar entry and verify the original team warp flow')
+parser.add_argument('--race',action='store_true',help='Complete a native warp and hawkmouth on the same step; use --progress 2 or 4')
 parser.add_argument('--deaths',action='store_true',help='Force native dying states and check individual waiting and one-life team retry')
+parser.add_argument('--game-over',choices=('continue','new'),help='Force a one-life wipe and use the native continue or new-campaign flow')
 parser.add_argument('--first-fallen',type=int,choices=(1,2,3,4),default=2)
 parser.add_argument('--interp-only',action='store_true')
 parser.add_argument('--widescreen',choices=('fit','16:9','21:9','32:9'))
 parser.add_argument('--pool',action='store_true',help='Use native doors to bring four players to one room, then test distant activation and overlap')
 args=parser.parse_args()
+deaths_mode=args.deaths or bool(args.game_over)
+progress_delay=400 if args.progress==1 else 0
+wrong_prefix='2:' if args.progress==1 else ''
+finisher_prefix='' if args.progress==1 else f'{args.progress}:'
 pickup_mode=args.pickup or args.transfer
 rooms_mode=args.rooms or pickup_mode or args.pool or args.doors
-assert not (rooms_mode and args.deaths),'Use separate room and death scenarios'
+assert not (rooms_mode and deaths_mode),'Use separate room and death scenarios'
 assert not (args.pool and pickup_mode),'Use separate pickup and pool scenarios'
 assert not(args.doors and (args.pool or pickup_mode)),'Use separate door, pickup and pool scenarios'
+assert not(args.progress and (rooms_mode or deaths_mode)),'Use a separate campaign scenario'
+assert not(args.warp and (args.progress or rooms_mode or deaths_mode)),'Use a separate warp scenario'
+assert not(args.race and args.progress not in (2,4)),'The race uses --progress 2 or 4'
 out=args.out.resolve()
 out.mkdir(parents=True,exist_ok=False)
 exe=args.exe.resolve()
@@ -43,6 +54,11 @@ timeline.write_text('0 -\n180 START\n182 -\n300 A\n302 -\n380 2:A\n382 2:-\n460 
     ('1460 2:UP\n1468 2:-\n'+('1570 2:B\n1578 2:-\n1740 UP\n1748 -\n' if pickup_mode else '1600 UP\n1608 -\n') if rooms_mode else '')+
     ('1740 2:UP\n1748 2:-\n1960 2:UP\n1968 2:-\n2360 2:UP\n2368 2:-\n' if args.transfer else '')+
     ('1970 UP\n1972 -\n1978 2:UP\n1980 2:-\n' if args.doors else '')+
+    ('1420 UP\n1428 -\n1600 UP\n1608 -\n1700 UP\n1708 -\n' if args.progress==1 else '')+
+    ('2100 START\n2102 -\n' if args.game_over=='continue' else
+     '2090 SELECT\n2092 -\n2100 START\n2102 -\n2300 START\n2302 -\n2680 RIGHT\n2682 -\n2700 A\n2702 -\n2780 2:A\n2782 2:-\n2860 3:A\n2862 3:-\n2940 4:A\n2942 4:-\n' if args.game_over=='new' else '')+
+    (''.join(f'{f+progress_delay} {wrong_prefix}A\n{f+progress_delay+2} {wrong_prefix}-\n' for f in (1990,2020,2050))+
+     ''.join(f'{f+progress_delay} {finisher_prefix}A\n{f+progress_delay+2} {finisher_prefix}-\n' for f in (2160,2200,2240)) if args.progress else '')+
     ('1650 2:RIGHT\n1660 2:-\n1800 3:UP\n1808 3:-\n2000 4:UP\n2008 4:-\n' if args.pool else ''))
 timeline.write_text(''.join(sorted(timeline.read_text().splitlines(keepends=True),key=lambda line:int(line.split()[0]))))
 (out/'config.ini').write_text('[Audio]\nEnabled=1\nVolume=0\n[Video]\nFullscreen=0\n')
@@ -51,7 +67,7 @@ with socket.socket() as reserve:
     port=reserve.getsockname()[1]
 log=(out/'run.log').open('w')
 p=subprocess.Popen([str(exe),str(rom),'--coop-players','4','--hidden','--no-save','--mods-root',str(mods),
-    '--config',str(out/'config.ini'),'--window-input',str(timeline),'--exit-after','2800' if args.transfer else '2600' if args.pool else '2400' if args.deaths or args.doors else '2200' if pickup_mode else '1900' if rooms_mode else '1500',
+    '--config',str(out/'config.ini'),'--window-input',str(timeline),'--exit-after','4100' if args.game_over=='new' else '3300' if args.game_over else str(3600+progress_delay) if args.progress else '3000' if args.warp else '2800' if args.transfer else '2600' if args.pool else '2400' if deaths_mode or args.doors else '2200' if pickup_mode else '1900' if rooms_mode else '1500',
     '--uncapped','--tcp',str(port)]+(['--interp-only'] if args.interp_only else [])+
     (['--widescreen',args.widescreen] if args.widescreen else []),cwd=out,stdout=log,stderr=subprocess.STDOUT,
     creationflags=subprocess.CREATE_NO_WINDOW if os.name=='nt' else 0,
@@ -71,6 +87,9 @@ def door_offsets(terrain):
     # Dark doorways have two identical tiles; enter through the lower one.
     return [i for i,t in enumerate(terrain) if t in (0x51,0x52,0x83) and
             not(t==0x83 and i+16<len(terrain) and terrain[i+16]==0x83)]
+
+def door_to(terrain,pointers,area):
+    return next(i for i in door_offsets(terrain) if pointers[2*(i//240)]==0 and pointers[2*(i//240)+1]>>4==area)
 def request(cmd,**kw):
     global seq
     seq+=1
@@ -79,15 +98,29 @@ def request(cmd,**kw):
     assert reply.get('ok'),reply
     return reply
 observed={}
-atexit.register(lambda:(out/'observed.json').write_text(json.dumps(observed,indent=2)))
+def preserve_and_close():
+    (out/'observed.json').write_text(json.dumps(observed,indent=2))
+    if p.poll() is None:
+        try:request('quit')
+        except (OSError,AssertionError,ValueError) as error:
+            print('Test-owned game still live; quit request failed:',p.pid,error,flush=True)
+            return
+        p.wait()
+atexit.register(preserve_and_close)
 last_protected=0
 while p.poll() is None:
     state=request('state')
     frame=state['frame']
+    if (args.progress or args.warp or args.game_over) and frame>=700 and 'coin_setup' not in observed:
+        observed['coin_setup']=request('smb2_coop_world')
+        assert not observed['coin_setup']['started'],'Set team coin fixture before gameplay initialization'
+        request('write_ram',addr=0x62b,val=1)
+        if args.game_over:request('write_ram',addr=0x4ed,val=1)
     # These are movement/room/pool checks, not ordinary combat qualification.
     # Activation now includes enemies that the old single camera never loaded.
     if frame>=900 and frame-last_protected>=80:
-        for seat in range(1,5):request('smb2_coop_actor',player=seat,invulnerability=255)
+        if request('smb2_coop_world')['ready']:
+            for seat in range(1,5):request('smb2_coop_actor',player=seat,invulnerability=255)
         last_protected=frame
     if frame>=1300 and 'before' not in observed:
         observed['before']=request('smb2_coop_world')
@@ -102,11 +135,19 @@ while p.poll() is None:
         assert struct.unpack('>II',(out/'split.png').read_bytes()[16:24])==(640,480)
         if args.widescreen:observed['widescreen']=request('smb2_ws_state')
         request('save_state',path=str(out/'world.cycstate'))
-        if not rooms_mode and not args.deaths: break
-        if args.deaths:
+        if args.progress==1:
+            terrain=bytes.fromhex(request('read_ram',addr=0x6000,len=2400)['hex'])
+            door=door_offsets(terrain)[-1]
+            request('smb2_coop_actor',player=1,x=(door%16)*16,y=(door//240)*240+((door%240)//16)*16-16,invulnerability=255)
+        if args.warp:
+            warp_fallen=2 if args.warp!=2 else 3
+            prior=observed['jump']['actors'][warp_fallen-1]
+            request('smb2_coop_actor',player=warp_fallen,y=prior['y']+512,state=7)
+        if not rooms_mode and not deaths_mode and not args.progress and not args.warp: break
+        if deaths_mode:
             observed['lives_before']=int(request('read_ram',addr=0x4ed,len=1)['hex'],16)
             request('smb2_coop_actor',player=args.first_fallen,y=observed['jump']['actors'][args.first_fallen-1]['y']+512,state=7)
-        else:
+        elif rooms_mode:
             terrain=bytes.fromhex(request('read_ram',addr=0x6000,len=2400)['hex'])
             doors=door_offsets(terrain)
             assert doors, 'No original door in intro room'
@@ -115,13 +156,119 @@ while p.poll() is None:
             dx=(offset%16)*16;dy=(offset//240)*240+((offset%240)//16)*16-16
             observed['door_position']=[dx,dy]
             request('smb2_coop_actor',player=2,x=dx,y=dy,invulnerability=255)
-    if args.deaths and frame>=1480 and 'individual_death' not in observed:
+    if args.progress and frame>=1420 and 'campaign_setup' not in observed:
+        observed['campaign_setup']=request('smb2_coop_world')
+        fallen=3 if args.race or args.progress==2 else 2
+        prior=observed['campaign_setup']['actors'][fallen-1]
+        request('smb2_coop_actor',player=fallen,y=prior['y']+512,state=7)
+        if args.progress!=1:request('smb2_coop_actor',player=args.progress,area=5,x=640,y=128,invulnerability=255)
+    if args.warp and frame>=1500 and 'warp_setup' not in observed:
+        observed['warp_setup']=request('smb2_coop_world')
+        prior=observed['warp_setup']['actors'][args.warp-1]
+        request('smb2_coop_actor',player=args.warp,y=(prior['y']&~15)+15,state=4)
+    if args.warp and frame>=1580 and 'warp_card' not in observed:
+        observed['warp_card']=request('smb2_coop_world')
+        request('screenshot',layer='picture',path=str(out/'native-warp.png'))
+        request('save_state',path=str(out/'native-warp.cycstate'))
+    if args.warp and frame>=2600:
+        observed['after_warp']=request('smb2_coop_world')
+        request('screenshot',layer='picture',path=str(out/'after-warp.png'))
+        assert observed['after_warp']['ready'],observed['after_warp']
+        break
+    if args.progress==1 and frame>=1500 and 'primary_outdoor' not in observed:
+        observed['primary_outdoor']=request('smb2_coop_world')
+        terrain=bytes.fromhex(request('read_ram',addr=0x6000,len=2400)['hex'])
+        pointers=bytes.fromhex(request('read_ram',addr=0x51d,len=20)['hex'])
+        observed['outdoor_pointers']=pointers.hex()
+        outdoor_door=door_to(terrain,pointers,3)
+    if args.progress==1 and frame>=1594 and 'primary_outdoor_door' not in observed:
+        request('smb2_coop_actor',player=1,x=(outdoor_door//240)*256+(outdoor_door%16)*16,
+                y=((outdoor_door%240)//16)*16-16,invulnerability=255)
+        observed['primary_outdoor_door']=request('smb2_coop_world')
+    if args.progress==1 and frame>=1640 and 'primary_cave' not in observed:
+        observed['primary_cave']=request('smb2_coop_world')
+        terrain=bytes.fromhex(request('read_ram',addr=0x6000,len=2400)['hex'])
+        pointers=bytes.fromhex(request('read_ram',addr=0x51d,len=20)['hex'])
+        observed['cave_pointers']=pointers.hex()
+        cave_door=door_to(terrain,pointers,5)
+    if args.progress==1 and frame>=1694 and 'primary_cave_door' not in observed:
+        request('smb2_coop_actor',player=1,x=(cave_door//240)*256+(cave_door%16)*16,
+                y=((cave_door%240)//16)*16-16,invulnerability=255)
+        observed['primary_cave_door']=request('smb2_coop_world')
+    if args.progress==1 and frame>=1810 and 'primary_boss_room' not in observed:
+        observed['primary_boss_room']=request('smb2_coop_world')
+        assert observed['primary_boss_room']['actors'][0]['area']==5,observed['primary_boss_room']
+        request('smb2_coop_actor',player=1,x=640,y=128,invulnerability=255)
+    if args.progress and frame>=1450+progress_delay and 'boss_setup' not in observed:
+        world_state=request('smb2_coop_world')
+        boss_room=world_state['actors'][args.progress-1]['room']
+        observed['boss_setup']=request('smb2_coop_objects',room=boss_room)
+        boss=next(o for o in observed['boss_setup']['objects'] if o['type']==0x1c)
+        request('smb2_coop_object',room=boss_room,slot=boss['slot'],health=0,state=2)
+    if args.progress and frame>=1510+progress_delay and 'crystal_setup' not in observed:
+        observed['crystal_setup']=request('smb2_coop_objects',room=boss_room)
+        crystal=next(o for o in observed['crystal_setup']['objects'] if o['type']==0x44 and o['state']==1)
+        request('smb2_coop_object',room=boss_room,slot=crystal['slot'],carry_by=args.progress)
+    if args.progress and frame>=1680+progress_delay and 'mouth_entry' not in observed:
+        observed['mouth_entry']=request('smb2_coop_world')
+        nodes=request('smb2_coop_objects',room=boss_room)['objects']
+        hawk=next(o for o in nodes if o['type'] in (0x42,0x43))
+        observed['hawk']=hawk
+        observed['mouth_open']=int(request('smb2_coop_room',room=boss_room,addr=0x4b5,len=1)['hex'],16)
+        request('smb2_coop_actor',player=args.progress,x=hawk['x']+8,y=hawk['y']+16,invulnerability=255)
+    if args.progress and not args.race and frame>=1700+progress_delay and 'exit_intruder' not in observed:
+        intruder=3 if args.progress==4 else 4
+        request('smb2_coop_actor',player=intruder,area=5,x=hawk['x'],y=hawk['y']+16,invulnerability=255)
+        observed['exit_intruder']=request('smb2_coop_world')
+        request('save_state',path=str(out/'claimed-exit.cycstate'))
+    if args.race and frame>=1705 and 'race_setup' not in observed:
+        size=int(request('smb2_coop_room',room=boss_room,addr=0x4b5,len=1)['hex'],16)
+        if 0<size<=12:
+            request('menu',**{'open':True})
+            size=int(request('smb2_coop_room',room=boss_room,addr=0x4b5,len=1)['hex'],16)
+            assert 0<size<=16,size
+            race_world=request('smb2_coop_world')
+            warper=4 if args.progress==2 else 2
+            actor=race_world['actors'][warper-1]
+            # Both handlers finish after exactly `size` native updates.
+            # Set only the jar-entry prerequisite, never either success mode.
+            request('smb2_coop_actor',player=warper,state=4,y=(actor['y']&~15)+((16-size)&15))
+            observed['race_setup']={'remaining':size,'world':race_world,'warper':warper}
+            request('save_state',path=str(out/'simultaneous.cycstate'))
+            request('menu',**{'open':False})
+    if args.race and 'race_setup' in observed and 'race_outcome' not in observed:
+        result=request('smb2_coop_world')
+        if result['progressing']:
+            observed['race_outcome']=result
+            observed['boss_exit_mode']=int(request('smb2_coop_room',room=boss_room,addr=0x4ec,len=1)['hex'],16)
+    if args.progress and frame>=1900+progress_delay and 'bonus' not in observed:
+        observed['bonus']=request('smb2_coop_world')
+        request('screenshot',layer='picture',path=str(out/('native-transition.png' if args.race else 'native-bonus.png')))
+        request('save_state',path=str(out/('native-transition.cycstate' if args.race else 'native-bonus.cycstate')))
+    if args.progress and frame>=2100+progress_delay and 'wrong_input' not in observed:
+        observed['wrong_input']=request('read_ram',addr=0x29,len=3)
+    if args.progress and frame>=2280+progress_delay and 'owner_input' not in observed:
+        observed['owner_input']=request('read_ram',addr=0x29,len=3)
+    if args.progress and frame>=3150+progress_delay:
+        observed['next_stage']=request('smb2_coop_world')
+        request('screenshot',layer='picture',path=str(out/'next-stage.png'))
+        assert observed['next_stage']['ready'],observed['next_stage']
+        break
+    if deaths_mode and frame>=1480 and 'individual_death' not in observed:
         observed['individual_death']=request('smb2_coop_world')
         observed['lives_individual']=int(request('read_ram',addr=0x4ed,len=1)['hex'],16)
         request('save_state',path=str(out/'individual-death.cycstate'))
         for actor in observed['individual_death']['actors']:
             if actor['seat']!=args.first_fallen:request('smb2_coop_actor',player=actor['seat'],y=actor['y']+512,state=7)
-    if args.deaths and frame>=2150:
+    if args.game_over and frame>=1900 and 'gameover_menu' not in observed:
+        observed['gameover_menu']=request('smb2_coop_world')
+        request('screenshot',layer='picture',path=str(out/'native-gameover.png'))
+        request('save_state',path=str(out/'native-gameover.cycstate'))
+    if args.game_over=='new' and frame>=2910 and 'new_selection' not in observed:
+        observed['new_selection']=request('smb2_coop_state')
+        observed['unspawned']=request('smb2_coop_world')
+        request('screenshot',layer='picture',path=str(out/'new-roster.png'))
+    if deaths_mode and frame>=(3900 if args.game_over=='new' else 3000 if args.game_over else 2150):
         observed['retry']=request('smb2_coop_world')
         observed['lives_retry']=int(request('read_ram',addr=0x4ed,len=1)['hex'],16)
         request('screenshot',layer='picture',path=str(out/'retry.png'))
@@ -242,7 +389,7 @@ while p.poll() is None:
         observed['overlap']=request('smb2_coop_objects',room=shared)
         request('save_state',path=str(out/'pool.cycstate'))
         break
-if rooms_mode or args.deaths:
+if rooms_mode or deaths_mode or args.progress or args.warp:
     request('menu',**{'open':True})
     before_restore=request('smb2_coop_world')
     request('save_state',path=str(out/'rooms-paused.cycstate'))
@@ -294,15 +441,26 @@ if rooms_mode:
             assert copies[0][1]['slot']==carrier['carried'] and copies[0][1]['carried'],(key,copies,carrier)
         assert observed['transfer_first']['failures']==observed['transfer_new_room']['failures']==0
         print('PASS: one original carried object survives three door transfers, occupied cached rooms, a new room and simultaneous opposite-direction entry',flush=True)
-if args.deaths:
+if deaths_mode:
     fallen=observed['individual_death']['actors'];retry=observed['retry']['actors']
     assert observed['individual_death']['failures']==0 and observed['retry']['failures']==0
     assert [a['fallen'] for a in fallen]==[p==args.first_fallen for p in (1,2,3,4)],fallen
     assert observed['lives_individual']==observed['lives_before']
-    assert observed['lives_retry']==observed['lives_before']-1,observed
+    assert observed['lives_retry']==(3 if args.game_over else observed['lives_before']-1),observed
     assert all(not a['fallen'] for a in retry),retry
-    assert [a['character'] for a in retry]==[a['character'] for a in before]
-    print('PASS: native individual death waits without stock loss; full team wipe spends one life and retries all four with the same roster',flush=True)
+    if not args.game_over or args.game_over=='continue':
+        assert [a['character'] for a in retry]==[a['character'] for a in before]
+    if args.game_over:
+        assert observed['lives_before']==1 and observed['gameover_menu']['lives']==0,observed
+        if args.game_over=='continue':
+            assert observed['retry']['continues']==1 and observed['retry']['coins']==0,observed['retry']
+            print('PASS: native game-over continue restores the party with one shared continue and retained characters',flush=True)
+        else:
+            assert not observed['new_selection']['complete'] and not observed['unspawned']['started'],observed['new_selection']
+            assert [a['character'] for a in retry]==[3,0,2,1],observed['retry']
+            assert observed['retry']['continues']==2,observed['retry']
+            print('PASS: native new campaign requires a fresh sequential roster and supports a different P1 character',flush=True)
+    else:print('PASS: native individual death waits without stock loss; full team wipe spends one life and retries all four with the same roster',flush=True)
 if args.doors:
     doors=[o for o in observed['door_objects']['objects'] if o['type']==0x3c and o['state']==1]
     assert sorted(o['door_owner'] for o in doors)==[1,2],observed['door_objects']
@@ -314,6 +472,40 @@ if args.doors:
     assert not completed['actors'][0]['holding'],completed
     print('PASS: two overlapping original door animations keep separate entrants and complete both transitions',flush=True)
     print('PASS: forced stale ownership of an inactive carried item clears on room entry',flush=True)
+if args.progress:
+    fallen=3 if args.race or args.progress==2 else 2
+    assert observed['mouth_entry']['actors'][fallen-1]['fallen'],observed['mouth_entry']
+    assert observed['mouth_entry']['lives']==observed['campaign_setup']['lives'],observed['mouth_entry']
+    assert observed['mouth_open']==0x30,observed['mouth_open']
+    bonus=observed['bonus']
+    if not(args.race and args.progress==4):
+        assert bonus['progressing'] and bonus['finisher']==args.progress and bonus['failures']==0,bonus
+        assert all(v>0 for v in bytes.fromhex(observed['wrong_input']['hex'])),observed['wrong_input']
+        assert bytes.fromhex(observed['owner_input']['hex'])==b'\0\0\0',observed['owner_input']
+    advanced=observed['next_stage']
+    assert advanced['failures']==0 and not advanced['progressing'] and len(advanced['actors'])==4,advanced
+    target=9 if args.race and args.progress==4 else 1
+    assert all(a['level']==target and not a['fallen'] for a in advanced['actors']),advanced
+    assert [a['character'] for a in advanced['actors']]==[a['character'] for a in before],advanced
+    if args.race:
+        assert observed['race_setup']['remaining']>0
+        result=observed['race_outcome'];warper=observed['race_setup']['warper']
+        assert result['finisher']==2 and observed['boss_exit_mode']==3,result
+        assert result['actors'][warper-1]['state']==0 and result['actors'][warper-1]['transition']==2,result
+        assert result['steps']-observed['race_setup']['world']['steps']==observed['race_setup']['remaining'],observed['race_setup']
+        print('PASS: simultaneous native warp and stage-exit requests choose the lower player number',flush=True)
+    if target==1:
+        print('PASS: actual native hawkmouth advances the whole party, retained roster and fallen seat',flush=True)
+        print('PASS: native bonus ignores another seat and accepts the finisher for all three reels',flush=True)
+if args.warp:
+    assert observed['warp_setup']['actors'][warp_fallen-1]['fallen'],observed['warp_setup']
+    assert observed['warp_card']['progressing'] and observed['warp_card']['failures']==0,observed['warp_card']
+    advanced=observed['after_warp']
+    assert advanced['failures']==0 and not advanced['progressing'] and len(advanced['actors'])==4,advanced
+    assert all(a['level']==9 and not a['fallen'] for a in advanced['actors']),advanced
+    assert advanced['lives']==observed['warp_setup']['lives'] and advanced['coins']==1,advanced
+    assert [a['character'] for a in advanced['actors']]==[a['character'] for a in before],advanced
+    print('PASS: native warp-jar handler advances all four to world 4 with team stock, coins and roster retained',flush=True)
 if args.pool:
     assert observed['during_p1_door']['actors'][1]['x']>observed['separated']['actors'][1]['x']
     nodes=observed['objects_before']['objects']

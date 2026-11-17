@@ -5,6 +5,24 @@ console = "nes"
 cycle_accurate = true
 
 [[mod_function_hook]]
+id = "super-mario-bros-2.coop.campaign-driver"
+addr = 0xE665
+length = 16
+crc32 = 0x5FB48C13
+
+[[mod_function_hook]]
+id = "super-mario-bros-2.coop.campaign-input"
+addr = 0xF66F
+length = 16
+crc32 = 0x8ABDCF57
+
+[[mod_function_hook]]
+id = "super-mario-bros-2.coop.new-campaign"
+addr = 0xE3F9
+length = 16
+crc32 = 0x2A2F0568
+
+[[mod_function_hook]]
 id = "super-mario-bros-2.coop.physics-x"
 addr = 0x9E50
 length = 16

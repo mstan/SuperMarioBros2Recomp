@@ -41,15 +41,21 @@ void smb2_coop_init(void) {
     smb2_coop_roster_init(&state.roster, configured);
     smb2_coop_play_init(state.enabled);
     nes_mod_lock_feature("super-mario-bros-2.coop", "coop");
-    const char *hooks[] = {PREFIX "selection", PREFIX "selection-draw", PREFIX "selection-input", PREFIX "selection-end"};
+    const char *hooks[] = {PREFIX "selection", PREFIX "selection-draw", PREFIX "selection-input", PREFIX "selection-end", PREFIX "new-campaign"};
     for (unsigned i = 0; i < sizeof hooks / sizeof hooks[0]; ++i)
         nes_mod_set_function_hook_enabled(hooks[i], state.enabled);
+}
+static int new_campaign(uint16_t address) {
+    (void)address;
+    if(state.enabled)smb2_coop_init();
+    return 0; /* Native start/retry begins a genuinely new roster. */
 }
 
 static int selection(uint16_t address) {
     (void)address;
     if (!state.enabled) return 0;
     if (state.roster.complete) {
+        smb2_coop_play_prepare_stage();
         write_ram(SMB2_CurrentCharacter, state.roster.character[0]);
         return 1;
     }
@@ -156,6 +162,7 @@ NES_MOD_CONSTRUCTOR(register_coop) {
     nes_mod_register_reset_callback(reset);
     nes_mod_register_activation_plugin("super-mario-bros-2.coop", activate);
     nes_mod_register_function_entry_plugin(PREFIX "selection", 0xe288, selection);
+    nes_mod_register_function_entry_plugin(PREFIX "new-campaign",SMB2_StartGame,new_campaign);
     nes_mod_register_function_entry_plugin(PREFIX "selection-draw", 0xe3a2, selection_draw);
     nes_mod_register_function_entry_plugin(PREFIX "selection-input", 0xe3a5, selection_input);
     nes_mod_register_function_entry_plugin(PREFIX "selection-end", 0xe3f8, selection_end);

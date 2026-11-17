@@ -580,6 +580,12 @@
 #define SMB2_InitializeAreaHorizontal_BANK 0
 #define SMB2_InitializeAreaVertical 0x8000
 #define SMB2_InitializeAreaVertical_BANK 0
+#define SMB2_LevelAreaStartIndexes 0x8000
+#define SMB2_LevelAreaStartIndexes_BANK 4
+#define SMB2_LevelDataPointersHi 0x80E7
+#define SMB2_LevelDataPointersHi_BANK 4
+#define SMB2_LevelDataPointersLo 0x8015
+#define SMB2_LevelDataPointersLo_BANK 4
 #define SMB2_LoadCurrentArea 0x9567
 #define SMB2_LoadCurrentArea_BANK 3
 #define SMB2_LoadCurrentPalette 0x93A4
@@ -598,6 +604,8 @@
 #define SMB2_RenderSprite_BANK 1
 #define SMB2_RenderSprite_DrawObject 0x9BB3
 #define SMB2_RenderSprite_DrawObject_BANK 1
+#define SMB2_ResetAreaAndProcessGameMode 0xE665
+#define SMB2_ResetAreaAndProcessGameMode_BANK 7
 #define SMB2_RunFrame_Common 0xF146
 #define SMB2_RunFrame_Common_BANK 7
 #define SMB2_RunFrame_Horizontal 0xF11E
@@ -610,11 +618,15 @@
 #define SMB2_SetAreaStartPage_BANK 7
 #define SMB2_SetPlayerScreenPosition 0xF228
 #define SMB2_SetPlayerScreenPosition_BANK 7
+#define SMB2_StartGame 0xE3F9
+#define SMB2_StartGame_BANK 7
 #define SMB2_StatOffsets 0x83C9
 #define SMB2_StatOffsets_BANK 5
 #define SMB2_TileQuadPointersHi 0xF7ED
 #define SMB2_TileQuadPointersHi_BANK 7
 #define SMB2_TileQuadPointersLo 0xF7E9
 #define SMB2_TileQuadPointersLo_BANK 7
+#define SMB2_UpdateJoypads_Loop 0xF66F
+#define SMB2_UpdateJoypads_Loop_BANK 7
 #define SMB2_VerticalLevel_CheckScroll 0xE4E5
 #define SMB2_VerticalLevel_CheckScroll_BANK 7

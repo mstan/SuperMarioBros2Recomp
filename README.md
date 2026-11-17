@@ -23,13 +23,24 @@ captured separately for each view. A 127-slot native object pool replaces the
 original nine slots, and activation follows the union of the players' views.
 The four-player runtime check exercises 11 authored objects at once, independent
 movement during P1's room transition, and deduplicated overlaps. Broader
-spawn/consumption qualification, teammate interactions, shared progression,
+spawn/consumption qualification, teammate interactions, full campaign progression,
 jars/Subspace and online personal views remain under development. The preview
 is disabled by default and is not a campaign-qualified multiplayer release.
 Individual native deaths wait without spending stock. A full team wipe spends
 one shared life and retries all four with their retained characters. These
-checks force the original dying state; normal damage, continue/game-over and
-the whole campaign still require qualification.
+checks force the original dying state; normal damage and the whole campaign
+still require qualification.
+
+Stage exits and warps use the original campaign handlers for the whole party.
+The first-stage check covers each seat finishing, revival of a waiting player,
+retained characters, and native Bonus Chance controlled by the finisher.
+Approaching during another player's hawkmouth animation does not take over the
+exit. Native warp-handler checks retain team lives, coins and characters.
+These checks force boss defeat and pickup or jar-entry prerequisites; they do
+not establish ordinary combat, pickup or authored warp-entry collision behavior.
+The native game-over Continue spends a shared continue and retains characters.
+A new campaign resets selection and requires all four players to confirm again.
+Broader bosses, warps and the ending still require qualification.
 
 Carried objects retain their complete native state across ordinary room changes,
 using an available destination slot instead of the original fixed slot five.
@@ -62,6 +73,11 @@ P1's separate native controller path. `--interp-only` and `--widescreen 16:9`
 also work with these runtime scenarios.
 `--transfer` extends the pickup case through three room transfers; `--doors`
 checks overlapping original animations and both completed transitions.
+`--progress 1|2|3|4` exercises the native first-stage exit, bonus input ownership,
+another approaching player and the next stage. `--warp 1|2|3|4` forces the native
+jar-entry state, then checks the original world-warp flow and party revival.
+Add `--race` to `--progress 2` or `--progress 4` for simultaneous warp/stage
+requests. `--game-over continue|new` checks retained or fresh roster behavior.
 `--pool` brings all four players through original doors, spreads their cameras,
 checks native actor identities/update counts, and compares the replacement
 object movement against 1,440 original-ROM arithmetic cases. The probes protect

@@ -12,7 +12,7 @@ ObjectTimer1 ObjectType ObjectAnimationTimer ObjectBeingCarriedTimer EnemyArray_
 ObjectXSubpixel ObjectYSubpixel ObjectLock ObjectProjectileTimer ObjectStunTimer
 EnemyRawDataOffset ObjectShakeTimer ObjectTimer2 ObjectFlashTimer EnemyHP
 EnemyArray_46E EnemyArray_477 EnemyArray_480 ObjectHitbox EnemyArray_492
-EnemyArray_SpawnsDoor ObjectNonSticky ObjectXAcceleration ObjectYAcceleration'''.split()
+EnemyArray_SpawnsDoor ObjectNonSticky ObjectXAcceleration ObjectYAcceleration EndOfLevelDoorPage'''.split()
 ALIASES = dict(zip('''PlayerXHi PlayerYHi PlayerXLo PlayerYLo PlayerXVelocity
 PlayerYVelocity PlayerState PlayerCollision PlayerAttributes PlayerMovementDirection
 PlayerXSubpixel PlayerYSubpixel PlayerLock PlayerXAcceleration PlayerYAcceleration'''.split(),
