@@ -30,7 +30,12 @@ parser.add_argument('--widescreen',choices=('fit','16:9','21:9','32:9'))
 parser.add_argument('--pool',action='store_true',help='Use native doors to bring four players to one room, then test distant activation and overlap')
 parser.add_argument('--subspace',nargs='?',type=int,const=2,choices=(1,2,3,4),help='Seat using an authored potion, native door, mushroom and timed return')
 parser.add_argument('--subspace-peer',choices=('separate','overlap'),help='P3 visits another window or the same cached Subspace; use --subspace 2')
+parser.add_argument('--jar',type=int,choices=(1,2,3,4),help='Enter an authored pointer jar and use the native above-top return')
+parser.add_argument('--jar-generic',action='store_true',help='Use the authored one-screen regular jar instead of a pointer jar')
+parser.add_argument('--jar-peer',action='store_true',help='A second player shares the jar, returns later, then checks cached re-entry; use --jar 1 or 2')
 args=parser.parse_args()
+jar_prefix='' if args.jar==1 else f'{args.jar}:'
+jar_peer=2 if args.jar==1 else 3
 subspace_delay=240 if args.subspace==1 else 0
 subspace_prefix='' if args.subspace==1 else f'{args.subspace}:'
 subspace_fallen=3 if args.subspace==4 else 4
@@ -47,6 +52,7 @@ assert not(args.progress and (rooms_mode or deaths_mode)),'Use a separate campai
 assert not(args.warp and (args.progress or rooms_mode or deaths_mode)),'Use a separate warp scenario'
 assert not(args.race and args.progress not in (2,4)),'The race uses --progress 2 or 4'
 assert not(args.subspace_peer and args.subspace!=2),'The Subspace peer case uses --subspace 2'
+assert not(args.jar_peer and args.jar not in (1,2)),'The jar peer case uses --jar 1 or 2'
 out=args.out.resolve()
 out.mkdir(parents=True,exist_ok=False)
 exe=args.exe.resolve()
@@ -74,6 +80,10 @@ if args.subspace:
         if args.subspace_peer:
             for frame,button in ((1520,'B'),(1620 if args.subspace_peer=='separate' else 1790,'B'),(1890 if args.subspace_peer=='separate' else 2060,'UP')):
                 f.write(f'{frame} 3:{button}\n{frame+8} 3:-\n')
+if args.jar:
+    with timeline.open('a') as f:
+        f.write(f'1470 {jar_prefix}DOWN\n1480 {jar_prefix}-\n')
+        if args.jar_peer:f.write(f'1530 {jar_peer}:DOWN\n1540 {jar_peer}:-\n1930 {jar_prefix}DOWN\n1940 {jar_prefix}-\n')
 timeline.write_text(''.join(sorted(timeline.read_text().splitlines(keepends=True),key=lambda line:int(line.split()[0]))))
 (out/'config.ini').write_text('[Audio]\nEnabled=1\nVolume=0\n[Video]\nFullscreen=0\n')
 with socket.socket() as reserve:
@@ -81,7 +91,7 @@ with socket.socket() as reserve:
     port=reserve.getsockname()[1]
 log=(out/'run.log').open('w')
 p=subprocess.Popen([str(exe),str(rom),'--coop-players','4','--hidden','--no-save','--mods-root',str(mods),
-    '--config',str(out/'config.ini'),'--window-input',str(timeline),'--exit-after','2800' if args.subspace else '4100' if args.game_over=='new' else '3300' if args.game_over else str(3600+progress_delay) if args.progress else '3000' if args.warp else '2800' if args.transfer else '2600' if args.pool else '2400' if deaths_mode or args.doors else '2200' if pickup_mode else '1900' if rooms_mode else '1500',
+    '--config',str(out/'config.ini'),'--window-input',str(timeline),'--exit-after','2400' if args.jar else '2800' if args.subspace else '4100' if args.game_over=='new' else '3300' if args.game_over else str(3600+progress_delay) if args.progress else '3000' if args.warp else '2800' if args.transfer else '2600' if args.pool else '2400' if deaths_mode or args.doors else '2200' if pickup_mode else '1900' if rooms_mode else '1500',
     '--uncapped','--tcp',str(port)]+(['--interp-only'] if args.interp_only else [])+
     (['--widescreen',args.widescreen] if args.widescreen else []),cwd=out,stdout=log,stderr=subprocess.STDOUT,
     creationflags=subprocess.CREATE_NO_WINDOW if os.name=='nt' else 0,
@@ -111,6 +121,17 @@ def request(cmd,**kw):
     reply=json.loads(stream.readline())
     assert reply.get('ok'),reply
     return reply
+
+def jar_exit_checkpoint(player,name):
+    request('menu',**{'open':True})
+    request('smb2_coop_actor',player=player,y=-32,state=0)
+    pending=request('smb2_coop_world')
+    request('save_state',path=str(out/name))
+    request('load_state',path=str(out/name))
+    restored=request('smb2_coop_world')
+    assert {k:v for k,v in pending.items() if k!='id'}=={k:v for k,v in restored.items() if k!='id'}
+    request('menu',**{'open':False})
+
 observed={}
 def preserve_and_close():
     (out/'observed.json').write_text(json.dumps(observed,indent=2))
@@ -125,6 +146,11 @@ last_protected=0
 while p.poll() is None:
     state=request('state')
     frame=state['frame']
+    if args.jar and frame>=700 and 'jar_stage' not in observed:
+        observed['jar_stage']=request('smb2_coop_world')
+        assert not observed['jar_stage']['started']
+        request('write_ram',addr=0x4e7,val=1)
+        request('write_ram',addr=0x531,val=1)
     if (args.progress or args.warp or args.game_over) and frame>=700 and 'coin_setup' not in observed:
         observed['coin_setup']=request('smb2_coop_world')
         assert not observed['coin_setup']['started'],'Set team coin fixture before gameplay initialization'
@@ -157,7 +183,7 @@ while p.poll() is None:
             warp_fallen=2 if args.warp!=2 else 3
             prior=observed['jump']['actors'][warp_fallen-1]
             request('smb2_coop_actor',player=warp_fallen,y=prior['y']+512,state=7)
-        if not rooms_mode and not deaths_mode and not args.progress and not args.warp and not args.subspace: break
+        if not rooms_mode and not deaths_mode and not args.progress and not args.warp and not args.subspace and not args.jar: break
         if deaths_mode:
             observed['lives_before']=int(request('read_ram',addr=0x4ed,len=1)['hex'],16)
             request('smb2_coop_actor',player=args.first_fallen,y=observed['jump']['actors'][args.first_fallen-1]['y']+512,state=7)
@@ -170,6 +196,63 @@ while p.poll() is None:
             dx=(offset%16)*16;dy=(offset//240)*240+((offset%240)//16)*16-16
             observed['door_position']=[dx,dy]
             request('smb2_coop_actor',player=2,x=dx,y=dy,invulnerability=255)
+    if args.jar:
+        if frame>=1420 and 'jar_setup' not in observed:
+            w=request('smb2_coop_world');source=w['actors'][args.jar-1]['room']
+            assert w['actors'][args.jar-1]['level']==1,w
+            terrain=bytes.fromhex(request('smb2_coop_room',room=source,addr=0x6000,len=2400)['hex'])
+            jars=[i for i,t in enumerate(terrain) if t==(0x73 if args.jar_generic else 0x6f)]
+            observed['jar_setup']={'world':w,'jars':jars}
+            assert jars,observed['jar_setup']
+            offset=jars[0];jar_x=(offset//240)*256+(offset%16)*16;jar_y=((offset%240)//16)*16-32
+            observed['jar_setup']['position']=[jar_x,jar_y]
+            request('smb2_coop_actor',player=args.jar,x=jar_x,y=jar_y)
+            if args.jar_peer:request('smb2_coop_actor',player=jar_peer,x=jar_x,y=jar_y)
+        if frame>=1550 and 'inside_jar' not in observed:
+            observed['inside_jar']=request('smb2_coop_world')
+            actor=observed['inside_jar']['actors'][args.jar-1]
+            assert actor['area']==(4 if args.jar_generic else 3) and actor['subarea']==(1 if args.jar_generic else 0) and actor['x']==(2680 if args.jar_generic else 120) and 0<=actor['y']<240,observed['inside_jar']
+            request('save_state',path=str(out/'inside-jar.cycstate'))
+            request('screenshot',layer='picture',path=str(out/'inside-jar.png'))
+        if args.jar_peer and frame>=1610 and 'shared_jar' not in observed:
+            observed['shared_jar']=request('smb2_coop_world')
+            one=observed['shared_jar']['actors'][args.jar-1];two=observed['shared_jar']['actors'][jar_peer-1]
+            assert one['room']==two['room']!=source,observed['shared_jar']
+            jar_room=one['room']
+            observed['jar_objects']=request('smb2_coop_objects',room=jar_room)
+            authored=[o['source'] for o in observed['jar_objects']['objects'] if o['source']<128]
+            assert authored and len(authored)==len(set(authored)),observed['jar_objects']
+            if not args.jar_generic:assert len([o for o in observed['jar_objects']['objects'] if o['type']==0x3d])==1
+        if frame>=1650 and 'jar_leaving' not in observed:
+            observed['jar_leaving']=request('smb2_coop_world')
+            jar_exit_checkpoint(args.jar,'jar-leaving.cycstate')
+        if frame>=1750 and 'jar_return' not in observed:
+            observed['jar_return']=request('smb2_coop_world')
+            actor=observed['jar_return']['actors'][args.jar-1]
+            assert actor['room']==source and actor['area']==0 and actor['x']==jar_x and abs(actor['y']-jar_y)<=16,observed['jar_return']
+            assert observed['jar_return']['failures']==0,observed['jar_return']
+            if args.jar_peer:
+                assert observed['jar_return']['actors'][jar_peer-1]['room']==jar_room,observed['jar_return']
+                request('save_state',path=str(out/'jar-separated.cycstate'))
+            else:break
+        if args.jar_peer and frame>=1760 and 'peer_leaving' not in observed:
+            observed['peer_leaving']=request('smb2_coop_world')
+            jar_exit_checkpoint(jar_peer,'jar-peer-leaving.cycstate')
+        if args.jar_peer and frame>=1860 and 'peer_return' not in observed:
+            observed['peer_return']=request('smb2_coop_world')
+            actor=observed['peer_return']['actors'][jar_peer-1]
+            assert actor['room']==source and actor['x']==jar_x and abs(actor['y']-jar_y)<=16,observed['peer_return']
+            request('smb2_coop_actor',player=args.jar,x=jar_x,y=jar_y)
+        if args.jar_peer and frame>=2030 and 'jar_reentry' not in observed:
+            observed['jar_reentry']=request('smb2_coop_world')
+            assert observed['jar_reentry']['actors'][args.jar-1]['room']==jar_room,observed['jar_reentry']
+            objects=request('smb2_coop_objects',room=jar_room)
+            observed['jar_reentry_objects']=objects
+            authored=[o['source'] for o in objects['objects'] if o['source']<128]
+            assert len(authored)==len(set(authored)),objects
+            if not args.jar_generic:assert len([o for o in objects['objects'] if o['type']==0x3d])==1
+            request('save_state',path=str(out/'jar-reentered.cycstate'))
+            break
     if args.subspace:
         seat=args.subspace
         if frame>=1420+subspace_delay and 'potion_setup' not in observed:
@@ -495,7 +578,7 @@ while p.poll() is None:
         observed['overlap']=request('smb2_coop_objects',room=shared)
         request('save_state',path=str(out/'pool.cycstate'))
         break
-if rooms_mode or deaths_mode or args.progress or args.warp or args.subspace:
+if rooms_mode or deaths_mode or args.progress or args.warp or args.subspace or args.jar:
     request('menu',**{'open':True})
     before_restore=request('smb2_coop_world')
     request('save_state',path=str(out/'rooms-paused.cycstate'))
@@ -521,6 +604,9 @@ assert before[0]['x']==moved[0]['x']
 assert moved[1]['x']>before[1]['x']
 assert jump[2]['y']!=moved[2]['y']
 print('PASS: four native actors, P2-only horizontal movement and P3-only jump',flush=True)
+if args.jar:
+    print('PASS: authored jar entry and native above-top return keep other seats in their own room',flush=True)
+    if args.jar_peer:print('PASS: shared jar objects, staggered independent returns and cached re-entry without a duplicate key or authored actor',flush=True)
 if args.subspace:
     assert observed['subspace_return']['actors'][args.subspace-1]['return_room']==0
     print('PASS: native potion/door Subspace entry and timed independent return; mushroom handler upgrades/heals living and fallen teammates',flush=True)

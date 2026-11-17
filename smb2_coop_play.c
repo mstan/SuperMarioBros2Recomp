@@ -24,7 +24,7 @@
 #define PREFIX "super-mario-bros-2.coop."
 #define MAX_ROOMS 64
 #define OBJECTS 127 /* Object/player collision indices must stay below signed $80. */
-#define WORLD_VERSION 9
+#define WORLD_VERSION 10
 #define OBJECT_ENUM(n) O_##n,
 enum {SMB2_OBJECT_FIELDS(OBJECT_ENUM) OBJECT_FIELDS};
 #define OBJECT_ADDRESS(n) SMB2_##n,
@@ -84,6 +84,7 @@ typedef struct {
     uint8_t progressing, finisher, pending_mode, pending_seat;
     uint8_t lives, continues, coins;
     uint8_t mushroom[2], oneup, visits;
+    uint8_t primary_ran; /* Only the native campaign's first gameplay frame. */
     Actor actor[4];
     ObjectContext object_binding; /* A native update may straddle a video-frame save. */
     Room room[MAX_ROOMS];
@@ -268,12 +269,20 @@ static void object_limits(bool active) {
 }
 static int controller_entry(uint16_t address) {
     (void)address;
-    if(!enabled||!world.started||actor_scope||world_scope)return 0;
-    const Room *r=&world.room[world.actor[0].room];
-    if(r->level!=ram()[SMB2_CurrentLevel]||r->area!=ram()[SMB2_CurrentLevelArea]||!ram()[SMB2_AreaInitialized])return 0;
-    CycModRegs regs;cyc_mod_regs(&regs);
-    world.primary_binding=1;world.primary_stack=(uint8_t)(regs.s+2);object_limits(true);
-    return 0;
+    if(!enabled||actor_scope||world_scope)return 0;
+    if(!world.started||world.progressing||world.team_retry) {world.primary_ran=1;return 0;}
+    return 1; /* All four native controllers execute once in their own room below. */
+}
+static int player_screen(uint16_t address) {
+    (void)address;
+    return enabled&&world.started&&!world.progressing&&!world.team_retry&&!actor_scope&&!world_scope;
+}
+static int subarea_enemies(uint16_t address) {
+    (void)address;
+    /* The native regular-jar exit normally overwrites its enemy table with the
+     * main area's table. Both cached rooms already retain their own records. */
+    return enabled&&world.started&&actor_scope&&world.room[world.actor[actor_owner].room].subarea==1&&
+           !ram()[SMB2_InSubspaceOrJar];
 }
 static void pull(Actor *a) {
     for (unsigned i = 0; i < PLAYER_BYTES; ++i) a->data[i] = ram()[player_address[i]];
@@ -405,7 +414,7 @@ static bool enter_area(Actor *a,CycModRegs *regs) {
         if(!bank(4,regs)||!call(SMB2_CopyLevelDataToMemory,regs)||
            !bank(3,regs)||!call(SMB2_LoadCurrentArea,regs)||!call(SMB2_LoadCurrentPalette,regs))return false;
         uint8_t palette[32];memcpy(palette,ram()+0x304,32);
-        poke(SMB2_InSubspaceOrJar,0);poke(SMB2_InJarType,0);
+        poke(SMB2_InSubspaceOrJar,0); /* Pointer-jar entry retains this actor's native jar type. */
         for(unsigned i=0;i<9;++i)poke(SMB2_EnemyState+i,0);
         poke(SMB2_AreaInitialized,0);poke(SMB2_DoAreaTransition,0);poke(SMB2_NeedsScroll,0);
         if(!call(SMB2_LoadWorldCHRBanks,regs)||!bank(0,regs)||!call(SMB2_ApplyAreaTransition,regs))return false;
@@ -499,8 +508,8 @@ static void step_subarea(unsigned seat) {
                     if(ok){room_palette(&world.room[dest]);poke(SMB2_CurrentMusicIndex,4);poke(SMB2_MusicQueue1,0x20);}
                 } else {
                     ok=bank(4,&regs)&&call(SMB2_CopyJarDataToMemory,&regs)&&call(SMB2_CopyEnemyDataToMemory,&regs)&&
-                       bank(3,&regs)&&call(SMB2_ClearSubAreaTileLayout,&regs);
-                    if(ok){poke(SMB2_CurrentMusicIndex,1);poke(SMB2_MusicQueue1,4);}
+                       bank(3,&regs)&&call(SMB2_ClearSubAreaTileLayout,&regs)&&call(SMB2_LoadCurrentPalette,&regs);
+                    if(ok){room_palette(&world.room[dest]);poke(SMB2_CurrentMusicIndex,1);poke(SMB2_MusicQueue1,4);}
                 }
             } else poke(SMB2_MoveCameraX,(uint8_t)(origin_x-a->camera_x));
             if(ok)ok=bank(0,&regs)&&call(SMB2_UseSubareaScreenBoundaries,&regs);
@@ -544,6 +553,7 @@ static void step_actor(unsigned seat) {
         call(nonlocal?(r->ram[SMB2_IsHorizontalLevel]?SMB2_RunFrame_Horizontal:SMB2_RunFrame_Vertical):SMB2_HandlePlayerState,&regs);
     if (ok) {
         pull(a);
+        if(subarea_pending(a))poke(SMB2_CurrentLevelArea,r->area);
         if(ram()[SMB2_DoAreaTransition]&&!world.pending_mode)ok=transition_actor(a,&regs);
         r=&world.room[a->room];
         camera(a,r);
@@ -560,7 +570,11 @@ static void step_actor(unsigned seat) {
     if (!ok) return;
     if(source!=a->room&&source==world.actor[0].room)
         commit_world(world.room[source].ram,world.room[source].work);
-    if (a->room == world.actor[0].room) {
+    if(!seat) {
+        /* P1 can enter a different room too. Preserve its decoded scene before
+         * restoring the physical loop's actor/camera projection. */
+        memcpy(r->ram,after,2048);memcpy(r->work,work,8192);commit_world(after,work);
+    } else if (a->room == world.actor[0].room) {
         commit_world(after,work);capture(&world.room[a->room]);
     }
     else { memcpy(r->ram,after,2048); memcpy(r->work,work,8192); }
@@ -859,6 +873,7 @@ static int frame(uint16_t address) {
     if(world_scope)return 0;
     const Smb2CoopRoster *roster = smb2_coop_current_roster();
     if (!enabled || !roster || !ram()[SMB2_AreaInitialized]) return 0;
+    bool primary_ran=world.primary_ran!=0;world.primary_ran=0;
     if (world.started && (world.level != ram()[SMB2_CurrentLevel] ||
                          ((world.team_retry||world.progressing) && !ram()[SMB2_GameMode]))) {
         uint32_t failures=world.failures;
@@ -872,8 +887,6 @@ static int frame(uint16_t address) {
         world.mushroom[0]=ram()[SMB2_Mushroom1Pulled];world.mushroom[1]=ram()[SMB2_Mushroom2Pulled];
         world.oneup=ram()[SMB2_Mushroom1upPulled];world.visits=ram()[SMB2_SubspaceVisits];
     }
-    if(world.started && room!=world.actor[0].room)
-        commit_world(world.room[room].ram,world.room[room].work);
     capture(&world.room[room]);
     if (!world.started) {
         world.started=1; world.count=roster->count; world.level=ram()[SMB2_CurrentLevel];
@@ -887,11 +900,11 @@ static int frame(uint16_t address) {
         }
     }
     Actor *primary=&world.actor[0];primary->room=(uint8_t)room;pull(primary);
-    primary->previous=ram()[SMB2_Player1JoypadHeld];primary->pressed=ram()[SMB2_Player1JoypadPress];
+    if(primary_ran) {primary->previous=ram()[SMB2_Player1JoypadHeld];primary->pressed=ram()[SMB2_Player1JoypadPress];}
     camera(primary,&world.room[room]);
     native_timers_done=0;
     step_subarea(0);
-    for(unsigned p=1;p<world.count;++p) step_actor(p);
+    for(unsigned p=primary_ran?1:0;p<world.count;++p) step_actor(p);
     for(unsigned i=0;i<world.rooms;++i)if(i!=room)controlled_world(i);
     unsigned owner=room_owner(room);
     bool replaced=true;
@@ -965,6 +978,8 @@ void smb2_coop_play_init(bool active) {
     nes_mod_set_function_hook_enabled(PREFIX "object",enabled);
     nes_mod_set_function_hook_enabled(PREFIX "lose-life",enabled);
     nes_mod_set_function_hook_enabled(PREFIX "controller",enabled);
+    nes_mod_set_function_hook_enabled(PREFIX "player-screen",enabled);
+    nes_mod_set_function_hook_enabled(PREFIX "subarea-enemies",enabled);
     nes_mod_set_function_hook_enabled(PREFIX "bounds",enabled);
     nes_mod_set_function_hook_enabled(PREFIX "destroy",enabled);
     nes_mod_set_function_hook_enabled(PREFIX "campaign-input",enabled);
@@ -1264,7 +1279,7 @@ static int validate(const uint8_t *in,int length) {
     bool ok=unpack(in,length,v)&&v->version==WORLD_VERSION&&v->started<=1&&v->count<=4&&v->rooms<=MAX_ROOMS&&v->team_retry<=1&&
         v->progressing<=1&&(!v->progressing||(v->started&&v->finisher<v->count))&&
         (!v->pending_mode||((v->pending_mode==3||v->pending_mode==4)&&v->pending_seat<v->count))&&
-        v->primary_binding<=1&&(!v->primary_binding||v->started)&&
+        v->primary_binding<=1&&(!v->primary_binding||v->started)&&v->primary_ran<=1&&
         (v->started?(v->count>=2&&v->count==smb2_coop_configured_players()&&v->rooms>0):
                     (!v->count&&!v->rooms&&!v->team_retry));
     unsigned characters=0;
@@ -1309,6 +1324,8 @@ NES_MOD_CONSTRUCTOR(register_coop_play) {
     nes_mod_register_function_entry_plugin(PREFIX "object",SMB2_HandleEnemyState,object_entry);
     nes_mod_register_function_entry_plugin(PREFIX "lose-life",SMB2_LoseALife,lose_life);
     nes_mod_register_function_entry_plugin(PREFIX "controller",SMB2_HandlePlayerState,controller_entry);
+    nes_mod_register_function_entry_plugin(PREFIX "player-screen",SMB2_SetPlayerScreenPosition,player_screen);
+    nes_mod_register_function_entry_plugin(PREFIX "subarea-enemies",SMB2_CopyEnemyDataToMemory,subarea_enemies);
     nes_mod_register_function_entry_plugin(PREFIX "campaign-input",SMB2_UpdateJoypads_Loop,campaign_input);
     nes_mod_register_function_entry_plugin(PREFIX "campaign-driver",SMB2_ResetAreaAndProcessGameMode,campaign_driver);
     nes_mod_register_function_entry_plugin(PREFIX "bounds",SMB2_HandleEnemyScreenBounds,object_bounds);

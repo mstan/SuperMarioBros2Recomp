@@ -5,6 +5,18 @@ console = "nes"
 cycle_accurate = true
 
 [[mod_function_hook]]
+id = "super-mario-bros-2.coop.subarea-enemies"
+addr = 0xF77D
+length = 16
+crc32 = 0x898F8716
+
+[[mod_function_hook]]
+id = "super-mario-bros-2.coop.player-screen"
+addr = 0xF228
+length = 16
+crc32 = 0xF7C861C5
+
+[[mod_function_hook]]
 id = "super-mario-bros-2.coop.campaign-driver"
 addr = 0xE665
 length = 16

@@ -47,7 +47,11 @@ using an available destination slot instead of the original fixed slot five.
 The vegetable fixture checks three doors, occupied cached rooms and a new room,
 with one active item and its original grass remaining consumed. Native door
 animations retain separate entrants, including overlapping entries through the
-same door. Keys, jars and other special transitions need further checks.
+same door. Regular and pointer jar checks use authored World 1-2 entrances,
+shared native enemies/key, staggered returns and cached re-entry. Each visitor
+keeps their own native jar type and return position. Exit positioning is forced
+above the jar to exercise its original return handler. Key use, other jar layouts
+and special transitions still need broader campaign checks.
 
 Subspace uses the original potion, door, terrain-generation, mushroom and return
 handlers. Generated windows retain their source room and terrain independently;
@@ -91,6 +95,10 @@ requests. `--game-over continue|new` checks retained or fresh roster behavior.
 the mushroom handler's shared upgrade, and timed return. With `--subspace 2`,
 add `--subspace-peer separate|overlap` for different windows and both upgrades,
 or staggered visits to the same cached window without another upgrade.
+`--jar 1|2|3|4` prepares World 1-2 and uses native Down input on its pointer jar;
+add `--jar-generic` for its regular jar. `--jar-peer` with seat 1 or 2 checks
+shared occupants, staggered returns and cached re-entry. Both return paths are
+saved and loaded immediately before the original above-top exit handler runs.
 `--pool` brings all four players through original doors, spreads their cameras,
 checks native actor identities/update counts, and compares the replacement
 object movement against 1,440 original-ROM arithmetic cases. The probes protect
