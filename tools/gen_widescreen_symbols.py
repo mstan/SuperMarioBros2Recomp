@@ -5,6 +5,7 @@ listing's active PRG include determines banks (asm6f's .nl bank numbers can
 be wrong near the end of a bank).
 """
 import argparse
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -19,7 +20,8 @@ def main():
     src = ROOT/'disasm/smb2'
     (src/'bin').mkdir(exist_ok=True)
     subprocess.run([str(src/'tools/asm6f.exe'), 'smb2.asm', '-n', '-c', '-L',
-                    'bin/smb2.nes'], cwd=src, check=True)
+                    'bin/smb2.nes'], cwd=src, check=True,
+                    creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0)
     actual = args.rom.read_bytes()[16:]
     assert zlib.crc32(actual) == 0x57ac67af, 'SMB2 USA PRG0 ROM required'
     assert actual == (src/'bin/smb2.nes').read_bytes()[16:], 'Disassembly differs from ROM'
@@ -30,7 +32,14 @@ def main():
     wanted = {'CheckObjectSpawnBoundaries', 'CheckObjectHorizontalSpawnBoundaries_InitializePage',
               'HandleEnemyScreenBounds', 'ScreenSpriteClipping_Horizontal', 'RenderSprite',
               'RenderSprite_DrawObject', 'TileQuadPointersLo', 'TileQuadPointersHi',
-              'AreaInitialization', 'AreaSecondaryRoutine', 'HealthBarTiles', 'HandleEnemyState'}
+              'AreaInitialization', 'AreaSecondaryRoutine', 'HealthBarTiles', 'HandleEnemyState',
+              'RunFrame_Common', 'HandlePlayerState', 'SetPlayerScreenPosition', 'RenderPlayer',
+              'CHRBank_CharacterSize', 'StatOffsets', 'CharacterStats', 'CharacterPalette',
+              'ChangeMappedPRGBank', 'AreaMainRoutine', 'FollowCurrentAreaPointer',
+              'CopyLevelDataToMemory', 'LoadCurrentArea', 'LoadCurrentPalette',
+              'InitializeAreaHorizontal', 'InitializeAreaVertical', 'DoAreaReset',
+              'ApplyAreaTransition', 'LoadWorldCHRBanks', 'NextSpriteFlickerSlot',
+              'AnimateCHRRoutine', 'SetAreaStartPage', 'RunFrame_Horizontal', 'RunFrame_Vertical'}
     rom = {}; bank = None
     for line in (src/'smb2.lst').read_text().splitlines():
         m = re.search(r'\.include "src/prg-([0-9a-f])-([0-9a-f]).asm"', line)

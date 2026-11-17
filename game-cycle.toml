@@ -5,6 +5,18 @@ console = "nes"
 cycle_accurate = true
 
 [[mod_function_hook]]
+id = "super-mario-bros-2.coop.frame"
+addr = 0xF146
+length = 16
+crc32 = 0x3542135F
+
+[[mod_function_hook]]
+id = "super-mario-bros-2.coop.area-reset"
+addr = 0xF6DA
+length = 16
+crc32 = 0x789AA5BF
+
+[[mod_function_hook]]
 id = "super-mario-bros-2.coop.selection"
 addr = 0xE288
 length = 16

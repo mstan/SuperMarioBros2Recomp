@@ -1,0 +1,118 @@
+from pathlib import Path
+import json
+import os
+import socket
+import subprocess
+import argparse
+import time
+from smb2_coop_probe import mod_record
+
+root=Path(__file__).resolve().parents[1]
+parser=argparse.ArgumentParser(description='Finite native co-op actor and original-door room regression through the game TCP interface.')
+parser.add_argument('--exe',type=Path,required=True)
+parser.add_argument('--rom',type=Path,required=True)
+parser.add_argument('--out',type=Path,required=True)
+parser.add_argument('--rooms',action='store_true')
+args=parser.parse_args()
+rooms_mode=args.rooms
+out=args.out.resolve()
+out.mkdir(parents=True,exist_ok=False)
+exe=args.exe.resolve()
+rom=args.rom.resolve()
+timeline=out/'movement.input'
+timeline.write_text('0 -\n180 START\n182 -\n300 A\n302 -\n380 2:A\n382 2:-\n460 3:A\n462 3:-\n540 4:A\n542 4:-\n'+
+    '1190 2:-\n1190 3:-\n1190 4:-\n'
+    '1350 2:RIGHT\n1358 2:-\n1370 3:A\n1378 3:-\n'+
+    ('1460 2:UP\n1468 2:-\n1600 UP\n1608 -\n' if rooms_mode else ''))
+(out/'config.ini').write_text('[Audio]\nEnabled=1\nVolume=0\n[Video]\nFullscreen=0\n')
+with socket.socket() as reserve:
+    reserve.bind(('127.0.0.1',0))
+    port=reserve.getsockname()[1]
+log=(out/'run.log').open('w')
+p=subprocess.Popen([str(exe),str(rom),'--coop-players','4','--hidden','--no-save',
+    '--config',str(out/'config.ini'),'--window-input',str(timeline),'--exit-after','1900' if rooms_mode else '1500',
+    '--uncapped','--tcp',str(port)],cwd=out,stdout=log,stderr=subprocess.STDOUT,
+    creationflags=subprocess.CREATE_NO_WINDOW if os.name=='nt' else 0,
+    env={**os.environ,'NESRECOMP_NO_LAUNCHER':'1','SDL_AUDIODRIVER':'dummy',
+         'SDL_VIDEODRIVER':'dummy','NESRECOMP_REPLAY_DIR':str(out/'diagnostics')})
+print('test-owned PID',p.pid,flush=True)
+while True:
+    if p.poll() is not None: raise RuntimeError((out/'run.log').read_text())
+    try:
+        sock=socket.create_connection(('127.0.0.1',port),timeout=5)
+        break
+    except ConnectionRefusedError: time.sleep(.02)
+stream=sock.makefile('rwb',buffering=0)
+seq=0
+def request(cmd,**kw):
+    global seq
+    seq+=1
+    stream.write((json.dumps(dict(id=seq,cmd=cmd,**kw))+'\n').encode())
+    reply=json.loads(stream.readline())
+    assert reply.get('ok'),reply
+    return reply
+observed={}
+while p.poll() is None:
+    state=request('state')
+    frame=state['frame']
+    if frame>=1300 and 'before' not in observed:
+        observed['before']=request('smb2_coop_world')
+    if frame>=1360 and 'move' not in observed:
+        observed['move']=request('smb2_coop_world')
+    if frame>=1390 and 'jump' not in observed:
+        observed['jump']=request('smb2_coop_world')
+        request('screenshot',layer='picture',path=str(out/'split.png'))
+        request('save_state',path=str(out/'world.cycstate'))
+        if not rooms_mode: break
+        terrain=bytes.fromhex(request('read_ram',addr=0x6000,len=2400)['hex'])
+        doors=[i for i,t in enumerate(terrain) if t in (0x51,0x52,0x83)]
+        assert doors, 'No original door in intro room'
+        observed['doors']=doors
+        offset=doors[-1]
+        dx=(offset%16)*16;dy=(offset//240)*240+((offset%240)//16)*16-16
+        observed['door_position']=[dx,dy]
+        request('smb2_coop_actor',player=2,x=dx,y=dy,invulnerability=255)
+    if rooms_mode and frame>=1520 and 'separated' not in observed:
+        observed['separated']=request('smb2_coop_world')
+        request('screenshot',layer='picture',path=str(out/'separated.png'))
+        request('smb2_coop_actor',player=1,x=dx,y=dy,invulnerability=255)
+    if rooms_mode and frame>=1462 and 'door_input' not in observed:
+        observed['door_input']=request('smb2_coop_world')
+    if rooms_mode and frame>=1780:
+        observed['reunited']=request('smb2_coop_world')
+        request('screenshot',layer='picture',path=str(out/'reunited.png'))
+        request('save_state',path=str(out/'rooms.cycstate'))
+        break
+if rooms_mode:
+    request('menu',**{'open':True})
+    before_restore=request('smb2_coop_world')
+    request('save_state',path=str(out/'rooms-paused.cycstate'))
+    request('smb2_coop_actor',player=2,x=400)
+    assert request('smb2_coop_world')['actors'][1]['x']==400
+    request('load_state',path=str(out/'rooms-paused.cycstate'))
+    restored=request('smb2_coop_world')
+    assert {k:v for k,v in restored.items() if k!='id'}=={k:v for k,v in before_restore.items() if k!='id'}
+    request('save_state',path=str(out/'rooms-restored.cycstate'))
+    original_record=mod_record((out/'rooms-paused.cycstate').read_bytes(),b'super-mario-bros-2.coop.world')[1]
+    restored_record=mod_record((out/'rooms-restored.cycstate').read_bytes(),b'super-mario-bros-2.coop.world')[1]
+    assert original_record==restored_record
+    observed['save_load']='complete world record and actor state restored exactly while paused'
+request('quit')
+p.wait()
+log.close()
+(out/'observed.json').write_text(json.dumps(observed,indent=2))
+print('World evidence:',out/'observed.json',flush=True)
+assert observed['move']['failures']==0
+before=observed['before']['actors'];moved=observed['move']['actors'];jump=observed['jump']['actors']
+assert len(before)==4
+assert before[0]['x']==moved[0]['x']
+assert moved[1]['x']>before[1]['x']
+assert jump[2]['y']!=moved[2]['y']
+print('PASS: four native actors, P2-only horizontal movement and P3-only jump',flush=True)
+if rooms_mode:
+    sep=observed['separated']['actors'];joined=observed['reunited']['actors']
+    assert observed['separated']['failures']==0 and observed['reunited']['failures']==0
+    assert sep[0]['room']!=sep[1]['room'] and sep[0]['area']!=sep[1]['area']
+    assert sep[0]['room']==sep[2]['room']==sep[3]['room']
+    assert joined[0]['room']==joined[1]['room'] and joined[0]['room']!=joined[2]['room']
+    print('PASS: P2 original-door transition, independently live rooms, and P1 native-door reunion',flush=True)

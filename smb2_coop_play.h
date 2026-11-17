@@ -1,0 +1,8 @@
+#pragma once
+#include <stdbool.h>
+#include <stdint.h>
+void smb2_coop_play_init(bool enabled);
+void smb2_coop_play_frame_end(void);
+const uint32_t *smb2_coop_play_present(int *width, int *height);
+void smb2_coop_play_debug(int id);
+void smb2_coop_play_cheat(int id,const char *line);

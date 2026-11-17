@@ -32,7 +32,7 @@ if(NESRECOMP_BACKEND STREQUAL "cycle")
         MODS GAME_ID "super-mario-bros-2-usa" PLAYERS 4 REGION NTSC
         BOXART "${CMAKE_CURRENT_SOURCE_DIR}/boxart.tga"
         HOST_EXTRAS cycle_extras.c cycle_bridge.c game_widescreen.c mods/widescreen_plugin.c
-            smb2_coop.c smb2_coop_native.c
+            smb2_coop.c smb2_coop_native.c smb2_coop_play.c
             "${NESRECOMP_ROOT}/runner/cyc/cyc_presentation.c")
     target_include_directories(SuperMarioBros2Recomp PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
     target_compile_definitions(SuperMarioBros2Recomp PRIVATE SMB2_CYCLE NESRECOMP_CYCLE_PRESENTATION)

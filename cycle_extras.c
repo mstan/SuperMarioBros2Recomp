@@ -4,6 +4,7 @@
 #include "game_widescreen.h"
 #include "cyc_ring.h"
 #include "smb2_coop.h"
+#include "smb2_coop_play.h"
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -12,7 +13,8 @@ static FILE *stats_file;
 static void close_stats(void) {if(stats_file)fclose(stats_file);stats_file=NULL;}
 static void power_on(void *ctx) {(void)ctx;smb2_cycle_init();game_widescreen_init();smb2_coop_init();}
 static void frame_begin(void *ctx) {(void)ctx;smb2_cycle_sync();}
-static void frame_end(void *ctx) {(void)ctx;smb2_cycle_sync();int w,h;cyc_render_present(&w,&h);if(stats_file)game_widescreen_cycle_stats(stats_file,cyc_ring_frame);}
+static void frame_end(void *ctx) {(void)ctx;smb2_coop_play_frame_end();smb2_cycle_sync();int w,h;cyc_render_present(&w,&h);if(stats_file)game_widescreen_cycle_stats(stats_file,cyc_ring_frame);}
+static const uint32_t *present(void *ctx,int *w,int *h) {(void)ctx;return smb2_coop_play_present(w,h);}
 static bool option(void *ctx,const char *key,const char *value) {
     (void)ctx;
     if(!strcmp(key,"--coop-players")) {
@@ -38,7 +40,9 @@ void debug_server_send_fmt(const char *format,...) {
 }
 static void tcp_state(int id,const char *line) {(void)line;smb2_cycle_sync();int w,h;cyc_render_present(&w,&h);game_widescreen_debug("smb2_ws_state",id);}
 static void tcp_coop(int id,const char *line) {(void)line;smb2_coop_debug(id);}
-static void tcp_setup(void *ctx) {(void)ctx;cyc_tcp_register("smb2_ws_state","widescreen terrain, viewport and resident diagnostics",tcp_state);cyc_tcp_register("smb2_coop_state","co-op roster and selection state",tcp_coop);}
+static void tcp_world(int id,const char *line) {(void)line;smb2_coop_play_debug(id);}
+static void tcp_actor(int id,const char *line) {smb2_coop_play_cheat(id,line);}
+static void tcp_setup(void *ctx) {(void)ctx;cyc_tcp_register("smb2_ws_state","widescreen terrain, viewport and resident diagnostics",tcp_state);cyc_tcp_register("smb2_coop_state","co-op roster and selection state",tcp_coop);cyc_tcp_register("smb2_coop_world","co-op actor positions and room ownership",tcp_world);cyc_tcp_register("smb2_coop_actor","offline QA actor position/state: player, x, y, state, invulnerability",tcp_actor);}
 const CycHostExtras *cyc_host_extras(void) {
     static const CycHostOption options[]={
         {"--coop-players",true,"1|2|3|4: co-op development roster"},
@@ -48,6 +52,6 @@ const CycHostExtras *cyc_host_extras(void) {
         {"--widescreen-camera",true,"center|room-edges"}
         ,{"--smb2-frame-stats",true,"FILE: terrain and isolated guest-call diagnostics"}
     };
-    static const CycHostExtras extras={.power_on=power_on,.frame_begin=frame_begin,.frame_end=frame_end,
+    static const CycHostExtras extras={.present=present,.power_on=power_on,.frame_begin=frame_begin,.frame_end=frame_end,
         .options=options,.option_count=sizeof options/sizeof options[0],.option=option,.tcp_setup=tcp_setup};return &extras;
 }

@@ -1,6 +1,7 @@
 /* Hooks are verified against USA PRG0 in game-cycle.toml. The ROM continues
  * to own the selection screen, animation, music and the final confirmation. */
 #include "smb2_coop.h"
+#include "smb2_coop_play.h"
 #include "smb2_symbols.h"
 #include "cyc_mod.h"
 #include "cyc_tcp.h"
@@ -22,6 +23,10 @@ _Static_assert(sizeof state == 3 + sizeof(Smb2CoopRoster), "Snapshot must have n
 static uint8_t read_ram(unsigned a) { return cyc_mod_peek((uint16_t)a); }
 static void write_ram(unsigned a, unsigned v) { cyc_mod_poke((uint16_t)a, (uint8_t)v); }
 
+const Smb2CoopRoster *smb2_coop_current_roster(void) {
+    return state.enabled && state.roster.complete ? &state.roster : NULL;
+}
+
 bool smb2_coop_configure(unsigned count) {
     if (count < 1 || count > 4) return false;
     configured = count;
@@ -33,6 +38,7 @@ void smb2_coop_init(void) {
     state.version = 1;
     state.enabled = configured > 1;
     smb2_coop_roster_init(&state.roster, configured);
+    smb2_coop_play_init(state.enabled);
     nes_mod_lock_feature("super-mario-bros-2.coop", "coop");
     const char *hooks[] = {PREFIX "selection", PREFIX "selection-draw", PREFIX "selection-input", PREFIX "selection-end"};
     for (unsigned i = 0; i < sizeof hooks / sizeof hooks[0]; ++i)

@@ -5,18 +5,21 @@ game. Supply your own USA PRG0 ROM (payload CRC32 `57AC67AF`). ROMs are not incl
 
 ## Co-op development branch
 
-The `feat/four-player-coop` branch currently implements sequential native
-character selection for two to four logical input seats. Enable **Co-op
+The `feat/four-player-coop` branch implements sequential native character
+selection, simultaneous native character controllers and independent local
+4:3 views for two to four logical input seats. Enable **Co-op
 Development Preview** in Mods and select the player count. Each player confirms
 with A; left/right skips claimed characters. Confirmed cursors and portraits
 remain visible. Characters stay assigned through subsequent stage entries and
 retries. Change the party size in the launcher before starting a new game.
 
-**Simultaneous multiplayer gameplay is not implemented yet.** After selection,
-only P1 enters the original single-player game. Independent player/room
-simulation, split-screen composition, online personal views, teammate
-interactions and shared progression remain under development. The preview is
-disabled by default and is not a multiplayer release.
+**This is an unfinished development build.** The current room runtime has been
+checked with P2 taking the original intro-area door while the others remain
+behind, followed by P1 joining P2 in the outdoor area. Room caches retain terrain,
+objects and palette state, and a room's world logic runs once per frame. Broader
+spawn/consumption qualification, teammate interactions, shared progression,
+jars/Subspace and online personal views remain under development. The preview
+is disabled by default and is not a campaign-qualified multiplayer release.
 
 The dependency-free roster/layout tests build with
 `cmake -S tests -B build-coop/tests`, followed by the normal build and CTest
@@ -24,8 +27,15 @@ commands. `tests/smb2_coop_probe.py --exe <cycle executable> --rom <USA ROM>
 --out <new disposable directory>` verifies one through four seats in the built
 game, native/interpreter equivalence, persisted Mods activation, exact
 mid-selection save/load, and rejection of inconsistent roster snapshots. All
-probes are headless and preserve player saves/settings. The 4:3 layout helper
-is tested but is not yet connected to gameplay rendering.
+probes are headless and preserve player saves/settings. The local compositor
+uses original character art and native HUD tiles; three players have a centered
+lower 4:3 view with side bars.
+
+`tests/smb2_coop_world_probe.py --exe <cycle executable> --rom <USA ROM>
+--out <new disposable directory> --rooms` drives a hidden, muted game through
+its TCP interface to verify independent movement, original-door separation and
+reunion, and an exact multi-room snapshot round trip. It uses isolated settings
+and requires the normal recomp-ui-enabled build for its paused snapshot check.
 
 ## Downloads
 

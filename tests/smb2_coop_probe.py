@@ -12,12 +12,12 @@ import subprocess
 import zlib
 
 
-def mod_record(data):
+def mod_record(data, record_id=b'super-mario-bros-2.coop.state'):
     offset = 32  # CycState Header
     while offset + 8 <= len(data):
         tag, size = struct.unpack_from('<4sI', data, offset)
         offset += 8
-        if tag == b'MOD ' and data[offset:offset+64].split(b'\0')[0] == b'super-mario-bros-2.coop.state':
+        if tag == b'MOD ' and data[offset:offset+64].split(b'\0')[0] == record_id:
             return offset + 64, data[offset+64:offset+size]
         offset += size
     raise AssertionError('Missing co-op snapshot record')
@@ -55,6 +55,8 @@ def main():
         assert (out/f'{count}p-native.hash').read_bytes() == (out/f'{count}p-interpreter.hash').read_bytes()
         _, record = mod_record((out/f'{count}p-native-end.cycstate').read_bytes())
         assert record == mod_record((out/f'{count}p-interpreter-end.cycstate').read_bytes())[1]
+        assert mod_record((out/f'{count}p-native-end.cycstate').read_bytes(),b'super-mario-bros-2.coop.world')[1] == \
+               mod_record((out/f'{count}p-interpreter-end.cycstate').read_bytes(),b'super-mario-bros-2.coop.world')[1]
         assert len(record) == 16 and record[0] == 1
         if count == 1:
             assert record[1] == 0 and record[15] == 0

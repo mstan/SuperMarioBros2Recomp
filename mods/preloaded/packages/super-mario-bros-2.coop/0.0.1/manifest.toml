@@ -3,7 +3,7 @@ id = "super-mario-bros-2.coop"
 version = "0.0.1"
 name = "Co-op Development Preview"
 author = "NESRecomp"
-description = "Development build: native sequential character selection. Shared multiplayer gameplay is under construction."
+description = "Development build: native characters with independent local views and rooms. Full campaign and online qualification are unfinished."
 license = "PolyForm-Noncommercial-1.0.0"
 resolver = "declarative"
 save_compatibility = "custom"
@@ -15,7 +15,7 @@ rom_crc32 = "57ac67af"
 [[feature]]
 id = "coop"
 name = "Co-op Development Preview"
-description = "Select unique characters using each player's own controls. Gameplay integration is not complete."
+description = "Select unique characters with each player's own controls, then explore with independent 4:3 views. Campaign integration is not complete."
 group = "Gameplay"
 default_enabled = false
 
