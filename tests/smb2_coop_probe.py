@@ -28,6 +28,8 @@ def main():
     ap.add_argument('--exe', type=Path, required=True)
     ap.add_argument('--rom', type=Path, required=True)
     ap.add_argument('--out', type=Path, required=True)
+    ap.add_argument('--continue-from',type=Path,help='Compare native/interpreter continuation of a current-build co-op world checkpoint')
+    ap.add_argument('--widescreen',choices=('fit','16:9','21:9','32:9'),help='Match the checkpoint presentation setting')
     args = ap.parse_args()
     exe, rom, out = args.exe.resolve(), args.rom.resolve(), args.out.resolve()
     assert zlib.crc32(rom.read_bytes()[16:]) == 0x57ac67af
@@ -40,12 +42,31 @@ def main():
 
     def run(name, extra, success=True):
         if '--mods-root' not in extra:extra=['--mods-root',baseline_mods,*extra]
+        if args.widescreen:extra=['--widescreen',args.widescreen,*extra]
         with (out/f'{name}.log').open('w') as log:
             result = subprocess.run([str(exe), str(rom), '--no-save', *map(str, extra)],
                                     cwd=out, stdout=log, stderr=subprocess.STDOUT,
                                     env={**os.environ, 'SDL_AUDIODRIVER':'dummy', 'SDL_VIDEODRIVER':'dummy'},
                                     creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0)
         assert (result.returncode == 0) == success, (name, result.returncode)
+
+    if args.continue_from:
+        checkpoint=args.continue_from.resolve()
+        data=checkpoint.read_bytes()
+        count=mod_record(data,b'super-mario-bros-2.coop.world')[1][13]
+        assert count in (2,3,4),'A running multiplayer world is required'
+        end=struct.unpack_from('<I',data,28)[0]+180
+        for backend in ('native','interpreter'):
+            run(backend,['--coop-players',count,'--frames',end,'--load-state',checkpoint,
+                         '--hash-out',out/f'{backend}.hash','--screenshot',out/f'{backend}.png',
+                         '--save-state',f'{end-1}:{out/backend}.cycstate']+
+                         (['--interp-only'] if backend=='interpreter' else []))
+        assert (out/'native.hash').read_bytes()==(out/'interpreter.hash').read_bytes()
+        assert (out/'native.png').read_bytes()==(out/'interpreter.png').read_bytes()
+        assert mod_record((out/'native.cycstate').read_bytes(),b'super-mario-bros-2.coop.world')[1]== \
+               mod_record((out/'interpreter.cycstate').read_bytes(),b'super-mario-bros-2.coop.world')[1]
+        print('PASS: current-world continuation preserves identical native/interpreter hardware hashes, complete world records and pictures',flush=True)
+        return
 
     for count in (1, 2, 3, 4):
         flags = ['--coop-players',count, '--frames',1300, '--input',timeline]

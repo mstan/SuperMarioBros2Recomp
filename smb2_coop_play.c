@@ -24,7 +24,7 @@
 #define PREFIX "super-mario-bros-2.coop."
 #define MAX_ROOMS 64
 #define OBJECTS 127 /* Object/player collision indices must stay below signed $80. */
-#define WORLD_VERSION 6
+#define WORLD_VERSION 7
 #define OBJECT_ENUM(n) O_##n,
 enum {SMB2_OBJECT_FIELDS(OBJECT_ENUM) OBJECT_FIELDS};
 #define OBJECT_ADDRESS(n) SMB2_##n,
@@ -54,6 +54,7 @@ enum {PLAYER_FIELDS(ENUM) PLAYER_BYTES};
 
 typedef struct {
     uint8_t data[PLAYER_BYTES], previous, pressed, room, fallen;
+    uint8_t transferring, transfer[OBJECT_FIELDS];
     int16_t camera_x, camera_y;
     uint8_t oam[256]; /* Native character art packet, in this player's view. */
 } Actor;
@@ -64,6 +65,7 @@ typedef struct {
     uint8_t ram[2048], work[8192];
     uint8_t palette[32];
     uint8_t extra[OBJECTS-9][OBJECT_FIELDS];
+    uint8_t door_owner[OBJECTS]; /* One native animation belongs to one entrant. */
     uint32_t object_updates[OBJECTS];
     Packet object[OBJECTS];
 } Room;
@@ -119,19 +121,44 @@ static void object_store(unsigned field,unsigned slot,uint8_t value) {
 }
 #define OBJ(n,i) object_value(O_##n,i)
 #define SET_OBJ(n,i,v) object_store(O_##n,i,(uint8_t)(v))
-static uint8_t *operand_cell(uint16_t pc,uint16_t address) {
-    int room=memory_room();if(room<0||room>=world.rooms)return NULL;
-    size_t offset=cyc_mod_prg_offset(pc);if(offset>=sizeof object_operand)return NULL;
+static uint8_t *operand_cell(int room,size_t offset,uint16_t address) {
+    if(offset>=sizeof object_operand)return NULL;
     unsigned code=object_operand[offset];if(!code)return NULL;
     unsigned field=(code&0x7f)-1;
     unsigned slot=(address-object_address[field])&((code&0x80)?255:65535);
     return slot>=9&&slot<OBJECTS?&world.room[room].extra[slot-9][field]:NULL;
 }
 static uint8_t object_read(uint16_t pc,uint16_t address,uint8_t value) {
-    uint8_t *cell=operand_cell(pc,address);return cell?*cell:value;
+    int room=memory_room();if(room<0||room>=world.rooms)return value;
+    size_t offset=cyc_mod_prg_offset(pc);
+    if(offset==SMB2_COOP_SITE_door_cleanup||offset==SMB2_COOP_SITE_door_cleanup_copy)
+        return 0; /* Creating a door cannot erase another player's door. */
+    if((ram()[SMB2_Player1JoypadPress]&8)&&
+       (offset==SMB2_COOP_SITE_carried_door_type||offset==SMB2_COOP_SITE_carried_subspace_door_type)) {
+        CycModRegs regs;cyc_mod_regs(&regs);
+        if(offset==SMB2_COOP_SITE_carried_subspace_door_type||
+           regs.a==0x50||regs.a==0x51||regs.a==0x52||regs.a==0x56||regs.a==0x83)
+            return 0x3d; /* Lift the entry restriction; locked doors still test the actual key. */
+    }
+    uint8_t *cell=operand_cell(room,offset,address);return cell?*cell:value;
 }
 static bool object_write(uint16_t pc,uint16_t address,uint8_t value) {
-    uint8_t *cell=operand_cell(pc,address);
+    int room=memory_room();if(room<0||room>=world.rooms)return false;
+    size_t offset=cyc_mod_prg_offset(pc);
+    if(offset<sizeof object_operand) {
+        unsigned code=object_operand[offset];
+        if(code) {
+            unsigned field=(code&0x7f)-1;
+            unsigned slot=(address-object_address[field])&((code&0x80)?255:65535);
+            if(slot<OBJECTS) {
+                if((field==O_EnemyState&&!value)||(field==O_ObjectType&&value!=0x3c))world.room[room].door_owner[slot]=0;
+                if(offset==SMB2_COOP_SITE_door_created||offset==SMB2_COOP_SITE_door_created_copy)
+                    world.room[room].door_owner[slot]=(uint8_t)((object_context.active?object_context.seat:
+                        actor_scope?actor_owner:world_scope?world_owner:0)+1);
+            }
+        }
+    }
+    uint8_t *cell=operand_cell(room,offset,address);
     if(!cell)return false;*cell=value;return true;
 }
 static uint8_t add8(uint8_t a,uint8_t b,unsigned carry,uint8_t *status) {
@@ -274,6 +301,26 @@ static bool bank(unsigned n, CycModRegs *regs) {
     }
     return true;
 }
+static bool receive_carried(Actor *a,CycModRegs *regs) {
+    if(!a->transferring)return true;
+    /* AreaInitialization's fixed slot five would overwrite an existing item
+     * in a visited room. Move the same object's complete state instead. */
+    unsigned slot;
+    for(slot=OBJECTS;slot>0;--slot)if(!OBJ(EnemyState,slot-1))break;
+    if(!slot){++world.failures;return false;}
+    --slot;
+    for(unsigned field=0;field<OBJECT_FIELDS;++field)object_store(field,slot,a->transfer[field]);
+    SET_OBJ(EnemyRawDataOffset,slot,0xff); /* Its original room retains consumption. */
+    SET_OBJ(ObjectBeingCarriedTimer,slot,1);
+    poke(SMB2_HoldingItem,1);poke(SMB2_ObjectBeingCarriedIndex,slot);
+    poke(SMB2_ObjectCarriedOver,0);poke(0x12,slot);
+    if(!bank(SMB2_CarryObject_BANK,regs))return false;
+    regs->x=(uint8_t)slot;
+    if(!call(SMB2_CarryObject,regs))return false;
+    a->transferring=0;memset(a->transfer,0,sizeof a->transfer);
+    pull(a);
+    return true;
+}
 static unsigned current_room(void) {
     const uint8_t *r = ram();
     for (unsigned i = 0; i < world.rooms; ++i) {
@@ -312,7 +359,9 @@ static bool transition_actor(Actor *a,CycModRegs *regs) {
         dest=current_room();a->room=(uint8_t)dest;pull(a);camera(a,&world.room[dest]);push_camera(a);
         if(!bank(1,regs))return false;
         regs->a=0; /* AreaMainRoutine enters this initializer with A == 0. */
+        if(a->transferring)poke(SMB2_ObjectCarriedOver,0);
         if(!call(SMB2_AreaInitialization,regs))return false;
+        if(!receive_carried(a,regs))return false;
         capture(&world.room[dest]);memcpy(world.room[dest].palette,palette,32);
     } else {
         load_room(&world.room[dest]);push(a);
@@ -320,6 +369,7 @@ static bool transition_actor(Actor *a,CycModRegs *regs) {
         poke(SMB2_DoAreaTransition,0);
         if(!bank(0,regs)||!call(SMB2_ApplyAreaTransition,regs))return false;
         a->room=(uint8_t)dest;pull(a);camera(a,&world.room[dest]);push_camera(a);
+        if(!receive_carried(a,regs))return false;
     }
     return true;
 }
@@ -419,14 +469,17 @@ static int object_entry(uint16_t address) {
         int d=abs(actor_x(a)-x)+abs(actor_y(a)-y);
         if(d<distance) {distance=d;seat=p;}
     }
-    /* Door animations already select their entering player for the room pass. */
     if(!relevant) {
         /* Authored placements stay owned while inactive. Disposable generated
          * enemies/projectiles and defeated actors may retire outside the union. */
         if(OBJ(EnemyState,slot)>=2 || (OBJ(EnemyRawDataOffset,slot)==0xff&&OBJ(ObjectType,slot)<0x32))SET_OBJ(EnemyState,slot,0);
         return 1;
     }
-    if(OBJ(ObjectType,slot)==0x3c)seat=anchor;
+    if(OBJ(ObjectType,slot)==0x3c) {
+        unsigned entrant=world.room[index].door_owner[slot];
+        if(entrant&&entrant<=world.count&&world.actor[entrant-1].room==index&&
+           !world.actor[entrant-1].fallen&&world.actor[entrant-1].data[P_DoorAnimationTimer])seat=entrant-1;
+    }
     ++world.room[index].object_updates[slot];
     poke(0xf4,0x40); /* Every object gets a fresh native art packet, without OAM contention. */
     object_context.active=true;object_context.stack=(uint8_t)(regs.s+2);
@@ -456,7 +509,9 @@ static void object_return(void) {
     /* Includes the original door handler's deliberate nonlocal return. */
     if((uint8_t)(regs.s-object_context.stack)>=128)return;
     unsigned slot=object_context.slot,seat=object_context.seat,anchor=object_context.anchor;
-    Actor *a=&world.actor[seat];uint8_t max_health=a->data[P_PlayerMaxHealth];pull(a);
+    Actor *a=&world.actor[seat];uint8_t max_health=a->data[P_PlayerMaxHealth],door_timer=a->data[P_DoorAnimationTimer];pull(a);
+    if(OBJ(ObjectType,slot)==0x3c&&!door_timer&&a->data[P_DoorAnimationTimer])
+        world.room[object_context.room].door_owner[slot]=(uint8_t)(seat+1);
     Packet *packet=&world.room[object_context.room].object[slot];
     int x=OBJ(ObjectXHi,slot)*256+OBJ(ObjectXLo,slot);
     int y=(int16_t)(OBJ(ObjectYHi,slot)*256+OBJ(ObjectYLo,slot));
@@ -568,14 +623,23 @@ static bool controlled_world(unsigned index) {
 static int area_reset(uint16_t address) {
     (void)address;
     if(!world_scope&&!actor_scope&&!world.primary_binding)return 0;
-    Actor *a=&world.actor[world_scope?world_owner:actor_scope?actor_owner:0];
+    Actor *a=&world.actor[object_context.active?object_context.seat:world_scope?world_owner:actor_scope?actor_owner:0];
     unsigned carried=ram()[SMB2_ObjectBeingCarriedIndex];
-    poke(SMB2_ObjectCarriedOver,ram()[SMB2_HoldingItem]&&carried<OBJECTS?OBJ(ObjectType,carried):0);
+    if(ram()[SMB2_HoldingItem]&&carried<OBJECTS&&OBJ(EnemyState,carried)==1) {
+        for(unsigned field=0;field<OBJECT_FIELDS;++field)a->transfer[field]=object_value(field,carried);
+        a->transferring=1;
+    } else poke(SMB2_HoldingItem,0); /* A used key or destroyed item is no longer carried. */
+    poke(SMB2_ObjectCarriedOver,0);
     for(unsigned i=0;i<OBJECTS;++i) {
         int x=OBJ(ObjectXHi,i)*256+OBJ(ObjectXLo,i);
         int y=OBJ(ObjectYHi,i)*256+OBJ(ObjectYLo,i);
-        bool door=OBJ(ObjectType,i)==0x3c&&abs(x-actor_x(a))<32&&abs(y-actor_y(a))<64;
-        if(door || (ram()[SMB2_HoldingItem]&&i==carried))SET_OBJ(EnemyState,i,0);
+        unsigned owner=world.room[a->room].door_owner[i];
+        bool door=OBJ(ObjectType,i)==0x3c&&(!owner||owner==(unsigned)(a-world.actor)+1)&&
+            abs(x-actor_x(a))<32&&abs(y-actor_y(a))<64;
+        if(door || (ram()[SMB2_HoldingItem]&&i==carried)) {
+            SET_OBJ(EnemyState,i,0);world.room[a->room].object[i].count=0;
+            world.room[a->room].door_owner[i]=0;
+        }
     }
     poke(SMB2_SubspaceTimer,0);poke(SMB2_SubspaceDoorTimer,0);
     /* Keep the room and its consumed placements. Only this actor departs. */
@@ -584,7 +648,7 @@ static int area_reset(uint16_t address) {
 static int lose_life(uint16_t address) {
     (void)address;
     if(!enabled||!world.started)return 0;
-    unsigned seat=actor_scope?actor_owner:world_scope?world_owner:0;
+    unsigned seat=object_context.active?object_context.seat:actor_scope?actor_owner:world_scope?world_owner:0;
     Actor *a=&world.actor[seat];
     a->fallen=1;
     if(ram()[SMB2_HoldingItem]) {
@@ -790,7 +854,7 @@ void smb2_coop_play_debug(int id) {
     for(unsigned p=0;p<world.count;++p) {
         const Actor *a=&world.actor[p];
         const Room *r=&world.room[a->room];
-        n+=(size_t)snprintf(fields+n,sizeof fields-n,"%s{\"seat\":%u,\"character\":%u,\"room\":%u,\"level\":%u,\"area\":%u,\"x\":%d,\"y\":%d,\"state\":%u,\"health\":%u,\"buttons\":%u,\"lock\":%u,\"collision\":%u,\"transition\":%u,\"page\":%u,\"holding\":%u,\"carried\":%u,\"fallen\":%s}",p?",":"",p+1,a->data[P_CurrentCharacter],a->room,r->level,r->area,actor_x(a),actor_y(a),a->data[P_PlayerState],a->data[P_PlayerHealth],a->previous,a->data[P_PlayerLock],a->data[P_PlayerCollision],a->data[P_TransitionType],a->data[P_CurrentLevelPage],a->data[P_HoldingItem],a->data[P_ObjectBeingCarriedIndex],a->fallen?"true":"false");
+        n+=(size_t)snprintf(fields+n,sizeof fields-n,"%s{\"seat\":%u,\"character\":%u,\"room\":%u,\"level\":%u,\"area\":%u,\"x\":%d,\"y\":%d,\"state\":%u,\"health\":%u,\"buttons\":%u,\"lock\":%u,\"collision\":%u,\"transition\":%u,\"page\":%u,\"holding\":%u,\"carried\":%u,\"door_timer\":%u,\"transferring\":%s,\"fallen\":%s}",p?",":"",p+1,a->data[P_CurrentCharacter],a->room,r->level,r->area,actor_x(a),actor_y(a),a->data[P_PlayerState],a->data[P_PlayerHealth],a->previous,a->data[P_PlayerLock],a->data[P_PlayerCollision],a->data[P_TransitionType],a->data[P_CurrentLevelPage],a->data[P_HoldingItem],a->data[P_ObjectBeingCarriedIndex],a->data[P_DoorAnimationTimer],a->transferring?"true":"false",a->fallen?"true":"false");
     }
     snprintf(fields+n,sizeof fields-n,"]");cyc_tcp_ok(id,fields);
 }
@@ -845,9 +909,9 @@ void smb2_coop_play_objects_debug(int id,const char *line) {
         unsigned state=room_object(r,O_EnemyState,s);if(!state)continue;
         int x=room_object(r,O_ObjectXHi,s)*256+room_object(r,O_ObjectXLo,s);
         int y=(int16_t)(room_object(r,O_ObjectYHi,s)*256+room_object(r,O_ObjectYLo,s));
-        n+=(size_t)snprintf(fields+n,32768-n,"%s{\"slot\":%u,\"state\":%u,\"type\":%u,\"source\":%u,\"x\":%d,\"y\":%d,\"carried\":%u,\"updates\":%u,\"sprites\":%u}",
+        n+=(size_t)snprintf(fields+n,32768-n,"%s{\"slot\":%u,\"state\":%u,\"type\":%u,\"source\":%u,\"x\":%d,\"y\":%d,\"carried\":%u,\"door_owner\":%u,\"updates\":%u,\"sprites\":%u}",
             count++?",":"",s,state,room_object(r,O_ObjectType,s),room_object(r,O_EnemyRawDataOffset,s),x,y,
-            room_object(r,O_ObjectBeingCarriedTimer,s),r->object_updates[s],r->object[s].count);
+            room_object(r,O_ObjectBeingCarriedTimer,s),r->door_owner[s],r->object_updates[s],r->object[s].count);
     }
     snprintf(fields+n,32768-n,"]");cyc_tcp_ok(id,fields);free(fields);
 }
@@ -931,7 +995,9 @@ static int validate(const uint8_t *in,int length) {
     unsigned characters=0;
     for(unsigned p=0;ok&&p<v->count;++p) {
         const Actor *a=&v->actor[p];unsigned c=a->data[P_CurrentCharacter];
-        ok=a->room<v->rooms&&a->fallen<=1&&c<4&&!(characters&(1u<<c))&&
+        ok=a->room<v->rooms&&a->fallen<=1&&a->transferring<=1&&
+           (!a->transferring||(a->transfer[O_EnemyState]>=1&&a->transfer[O_EnemyState]<=7&&
+                               a->transfer[O_ObjectType]<=0x4a))&&c<4&&!(characters&(1u<<c))&&
            a->data[P_PlayerCurrentSize]<=1&&a->data[P_PlayerMaxHealth]<=2&&
            a->camera_x>=0&&a->camera_x<=2559&&a->camera_y>=0&&a->camera_y<=2559;
         if(ok)characters|=1u<<c;
@@ -943,7 +1009,8 @@ static int validate(const uint8_t *in,int length) {
     if(ok) {
         for(unsigned r=0;ok&&r<v->rooms;++r) {
             if(v->room[r].ram[SMB2_CurrentLevelPages]>=10||v->room[r].ram[SMB2_IsHorizontalLevel]>1)ok=false;
-            for(unsigned i=0;i<OBJECTS;++i)if(v->room[r].object[i].count>64)ok=false;
+            for(unsigned i=0;i<OBJECTS;++i)
+                if(v->room[r].object[i].count>64||v->room[r].door_owner[i]>v->count)ok=false;
         }
     }
     free(v);return ok;

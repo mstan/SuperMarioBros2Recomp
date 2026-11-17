@@ -544,6 +544,8 @@
 #define SMB2_AreaSecondaryRoutine_BANK 1
 #define SMB2_CHRBank_CharacterSize 0xFE0E
 #define SMB2_CHRBank_CharacterSize_BANK 7
+#define SMB2_CarryObject 0x960F
+#define SMB2_CarryObject_BANK 1
 #define SMB2_ChangeMappedPRGBank 0xFF85
 #define SMB2_ChangeMappedPRGBank_BANK 7
 #define SMB2_CharacterPalette 0x8429

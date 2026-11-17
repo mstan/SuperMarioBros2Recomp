@@ -32,12 +32,21 @@ LIMITS = {
     ('ExplodeNearbyBlocks_DestroyBlock_UpdatePPU','LDX',8):0,
     ('DestroyOnscreenEnemies','LDX',8):0,
 }
+SITES = {
+    ('loc_BANK0_917C','LDY','ObjectType'):'carried_door_type',
+    ('EnemyCollisionBehavior_Door','LDA','ObjectType'):'carried_subspace_door_type',
+    ('DoorAnimation_Loop','LDA','EnemyState'):'door_cleanup',
+    ('DoorAnimation_Loop_Bank2','LDA','EnemyState'):'door_cleanup_copy',
+    ('DoorAnimation_LoopNext','STA','ObjectType'):'door_created',
+    ('DoorAnimation_LoopNext_Bank2','STA','ObjectType'):'door_created_copy',
+}
 
 def emit(root, ram, listing):
     records = {}
     bank = None
     label_now=''
     limits={}
+    sites={}
     player_axis=False
     for line in listing.splitlines():
         m = re.search(r'\.include "src/prg-([0-9a-f])-([0-9a-f]).asm"', line)
@@ -65,12 +74,17 @@ def emit(root, ram, listing):
         code = bytes.fromhex(encoded)
         if len(code) not in (2,3): raise ValueError(line)
         offset = bank*0x4000+(int(address,16)&0x3fff)
+        site=SITES.get((label_now,op,label))
+        if site:
+            assert site not in sites,line
+            sites[site]=offset
         flags = FIELDS.index(field)+1
         if len(code)==2: flags |= 0x80
         assert offset not in records or records[offset] == flags, line
         records[offset] = flags
     assert len(records)>1000, f'Only {len(records)} object operands found'
     assert limits.keys()==LIMITS.keys(),LIMITS.keys()-limits.keys()
+    assert set(sites)==set(SITES.values()),set(SITES.values())-set(sites)
     out=['/* Generated verified operand annotations; see tools/smb2_object_profile.py. */','#pragma once',
          '#define SMB2_OBJECT_FIELDS(X) \\']
     out += ['    X('+f+')'+(' \\' if i+1<len(FIELDS) else '') for i,f in enumerate(FIELDS)]
@@ -78,6 +92,8 @@ def emit(root, ram, listing):
             'static const Smb2ObjectOperand smb2_object_operands[] = {']
     out += [f'    {{0x{offset:05X},0x{flags:02X}}},' for offset,flags in sorted(records.items())]
     out += ['};','']
+    out += [f'#define SMB2_COOP_SITE_{name} 0x{offset:05X}u' for name,offset in sorted(sites.items())]
+    out += ['']
     out += ['typedef struct {uint32_t offset;uint8_t original,count;} Smb2ObjectLimit;',
             'static const Smb2ObjectLimit smb2_object_limits[] = {']
     out += [f'    {{0x{offset:05X},0x{old:02X},{count}}},' for offset,old,count in sorted(limits.values())]

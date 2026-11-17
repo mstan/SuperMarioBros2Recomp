@@ -31,6 +31,13 @@ one shared life and retries all four with their retained characters. These
 checks force the original dying state; normal damage, continue/game-over and
 the whole campaign still require qualification.
 
+Carried objects retain their complete native state across ordinary room changes,
+using an available destination slot instead of the original fixed slot five.
+The vegetable fixture checks three doors, occupied cached rooms and a new room,
+with one active item and its original grass remaining consumed. Native door
+animations retain separate entrants, including overlapping entries through the
+same door. Keys, jars, Subspace and other special transitions need further checks.
+
 The dependency-free roster/layout tests build with
 `cmake -S tests -B build-coop/tests`, followed by the normal build and CTest
 commands. `tests/smb2_coop_probe.py --exe <cycle executable> --rom <USA ROM>
@@ -53,11 +60,17 @@ without changing the saved widescreen selection.
 Use `--deaths` for individual waiting and team retry; `--first-fallen 1` exercises
 P1's separate native controller path. `--interp-only` and `--widescreen 16:9`
 also work with these runtime scenarios.
+`--transfer` extends the pickup case through three room transfers; `--doors`
+checks overlapping original animations and both completed transitions.
 `--pool` brings all four players through original doors, spreads their cameras,
 checks native actor identities/update counts, and compares the replacement
 object movement against 1,440 original-ROM arithmetic cases. The probes protect
 players to isolate these checks from ordinary combat, and each uses its own
 settings, Mods and recording directories.
+Use `tests/smb2_coop_probe.py --continue-from <current-build world checkpoint>`
+with its usual executable, ROM and output arguments to compare subsequent
+native/interpreter hardware hashes, complete world snapshots and rendered art.
+Pass the checkpoint's matching `--widescreen` setting when applicable.
 
 ## Downloads
 

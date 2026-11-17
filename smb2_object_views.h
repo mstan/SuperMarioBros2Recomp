@@ -1831,6 +1831,13 @@ static const Smb2ObjectOperand smb2_object_operands[] = {
     {0x1FB00,0x87},
 };
 
+#define SMB2_COOP_SITE_carried_door_type 0x011A8u
+#define SMB2_COOP_SITE_carried_subspace_door_type 0x07742u
+#define SMB2_COOP_SITE_door_cleanup 0x03969u
+#define SMB2_COOP_SITE_door_cleanup_copy 0x05846u
+#define SMB2_COOP_SITE_door_created 0x03997u
+#define SMB2_COOP_SITE_door_created_copy 0x05874u
+
 typedef struct {uint32_t offset;uint8_t original,count;} Smb2ObjectLimit;
 static const Smb2ObjectLimit smb2_object_limits[] = {
     {0x0107C,0x09,1},
