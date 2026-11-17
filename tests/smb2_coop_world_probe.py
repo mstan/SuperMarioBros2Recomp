@@ -41,6 +41,7 @@ parser.add_argument('--key',action='store_true',help='Use native B pickup of the
 parser.add_argument('--teammates',type=int,choices=(1,2,3,4),help='Stand on, lift, carry and throw another real character using native B input')
 parser.add_argument('--teammate-door',action='store_true',help='Carry the teammate through an original door before throwing; use --teammates')
 parser.add_argument('--teammate-death',choices=('carrier','passenger'),help='Force one native dying state while carrying, then check release and individual waiting')
+parser.add_argument('--teammate-size',action='store_true',help='Force health adjustments while held; require native shrink/grow and preserve an in-progress change when thrown')
 parser.add_argument('--carried-subspace',action='store_true',help='Carry P3 into Subspace, release, and verify both native timed returns; use --subspace 2')
 args=parser.parse_args()
 jar_prefix='' if args.jar==1 else f'{args.jar}:'
@@ -65,6 +66,7 @@ assert not(args.jar_peer and args.jar not in (1,2)),'The jar peer case uses --ja
 assert not(args.key and (args.jar!=2 or not args.jar_peer or args.jar_generic)),'The key case uses --jar 2 --jar-peer'
 assert not(args.teammate_door and not args.teammates),'The carried-door case uses --teammates'
 assert not(args.teammate_death and (not args.teammates or args.teammate_door)),'The carried death case uses --teammates without a door'
+assert not(args.teammate_size and (not args.teammates or args.teammate_door or args.teammate_death)),'The carried size case uses --teammates alone'
 assert not(args.carried_subspace and (args.subspace!=2 or args.subspace_peer)),'The carried Subspace case uses --subspace 2 alone'
 assert not(args.contacts and not args.pool),'The native contact case uses --pool'
 assert not(args.friendly_bomb and not args.contacts),'The friendly bomb case uses --contacts'
@@ -106,6 +108,9 @@ if args.teammates:
     prefix='' if args.teammates==1 else f'{args.teammates}:'
     with timeline.open('a') as f:
         f.write(f'1510 {prefix}B\n1518 {prefix}-\n1590 {prefix}RIGHT\n1620 {prefix}-\n')
+        if args.teammate_size:
+            held_prefix='2:' if args.teammates==1 else ''
+            f.write(f'1600 {held_prefix}RIGHT\n1610 {held_prefix}-\n')
         if not args.teammate_death:
             f.write(f'1670 {prefix}UP\n1678 {prefix}-\n1820 {prefix}RIGHT\n1840 {prefix}-\n1870 {prefix}B\n1878 {prefix}-\n' if args.teammate_door else f'1670 {prefix}B\n1678 {prefix}-\n')
 if args.friendly_bomb:
@@ -253,12 +258,18 @@ while p.poll() is None:
             request('load_state',path=str(out/'teammate-carried.cycstate'))
             restored=request('smb2_coop_world')
             assert {k:v for k,v in observed['carrying'].items() if k!='id'}=={k:v for k,v in restored.items() if k!='id'}
+            if args.teammate_size:
+                request('smb2_coop_actor',player=victim,health=15)
+                request('save_state',path=str(out/'held-shrink-pending.cycstate'))
             request('menu',**{'open':False})
         if frame>=1640 and 'carried_movement' not in observed:
             observed['carried_movement']=request('smb2_coop_world')
             a=observed['carried_movement']['actors']
             assert a[carrier-1]['x']>observed['carrying']['actors'][carrier-1]['x'],observed['carried_movement']
             assert abs(a[carrier-1]['x']-a[victim-1]['x'])<=1,observed['carried_movement']
+            if args.teammate_size:
+                assert a[victim-1]['health']==15 and a[victim-1]['state']==0,observed['carried_movement']
+                assert observed['carried_movement']['links'][victim-1]['size']==1,observed['carried_movement']
             for seat in range(1,5):request('smb2_coop_actor',player=seat,invulnerability=0)
             if args.teammate_death:
                 dead=carrier if args.teammate_death=='carrier' else victim
@@ -267,6 +278,12 @@ while p.poll() is None:
                 terrain=bytes.fromhex(request('read_ram',addr=0x6000,len=2400)['hex'])
                 door=door_offsets(terrain)[-1]
                 request('smb2_coop_actor',player=carrier,x=(door%16)*16,y=(door//240)*240+((door%240)//16)*16-16)
+        if args.teammate_size and frame>=1660 and 'held_healing' not in observed:
+            request('menu',**{'open':True})
+            request('smb2_coop_actor',player=victim,health=31)
+            observed['held_healing']=request('smb2_coop_world')
+            request('save_state',path=str(out/'held-grow-pending.cycstate'))
+            request('menu',**{'open':False})
         if args.teammate_door and frame>=1800 and 'carried_door' not in observed:
             observed['carried_door']=request('smb2_coop_world')
             a=observed['carried_door']['actors']
@@ -291,6 +308,15 @@ while p.poll() is None:
             assert observed['thrown']['failures']==0,observed['thrown']
             assert [a['health'] for a in observed['thrown']['actors']]==[a['health'] for a in observed['teammate_setup']['actors']]
             request('screenshot',layer='picture',path=str(out/'teammate-thrown.png'))
+            if args.teammate_size:
+                assert observed['thrown']['actors'][victim-1]['state']==8 and observed['thrown']['links'][victim-1]['state_timer']>0,observed['thrown']
+                continue
+            break
+        if args.teammate_size and frame>=1730 and 'size_finished' not in observed:
+            observed['size_finished']=request('smb2_coop_world')
+            a=observed['size_finished']['actors'][victim-1]
+            assert a['health']==31 and a['state']==0 and observed['size_finished']['links'][victim-1]['size']==0,observed['size_finished']
+            assert not observed['size_finished']['failures'],observed['size_finished']
             break
     if args.jar:
         if frame>=1420 and 'jar_setup' not in observed:
@@ -871,7 +897,11 @@ assert before[0]['x']==moved[0]['x']
 assert moved[1]['x']>before[1]['x']
 assert jump[2]['y']!=moved[2]['y']
 print('PASS: four native actors, P2-only horizontal movement and P3-only jump',flush=True)
-if args.teammates:print('PASS: carried native death releases teammate; only the fallen seat waits and no team stock is spent' if args.teammate_death else 'PASS: native stand, B-button lift/carry/throw of a real teammate; carried save/load; no teammate health loss',flush=True)
+if args.teammates:
+    if args.teammate_size:
+        assert 'size_finished' in observed,'Native grow must finish after the mid-animation throw'
+        print('PASS: forced health adjustments run native shrink/grow while held; mid-animation throw preserves and finishes the change',flush=True)
+    else:print('PASS: carried native death releases teammate; only the fallen seat waits and no team stock is spent' if args.teammate_death else 'PASS: native stand, B-button lift/carry/throw of a real teammate; carried save/load; no teammate health loss',flush=True)
 if args.jar:
     print('PASS: authored jar entry and native above-top return keep other seats in their own room',flush=True)
     if args.jar_peer and not args.key:print('PASS: shared jar objects, staggered independent returns and cached re-entry without a duplicate key or authored actor',flush=True)

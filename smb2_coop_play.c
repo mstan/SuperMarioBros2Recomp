@@ -625,7 +625,7 @@ static void release_passenger(unsigned seat,unsigned slot,bool thrown) {
     }
     v->held_by=0;v->standing_on=0;v->released_step=world.steps;
     v->data[P_PlayerInAir]=1;v->data[P_PlayerDucking]=0;
-    if(!v->fallen&&v->data[P_PlayerState]!=7)v->data[P_PlayerState]=0;
+    if(!v->fallen&&v->data[P_PlayerState]!=7&&v->data[P_PlayerState]!=8)v->data[P_PlayerState]=0;
     v->data[P_PlayerXAcceleration]=v->data[P_PlayerYAcceleration]=0;
     a->carrying=0;a->data[P_HoldingItem]=0;
 }
@@ -781,7 +781,10 @@ static void step_subarea(unsigned seat) {
 static void step_actor(unsigned seat) {
     Actor *a = &world.actor[seat];
     if (a->fallen) return;
-    if(a->held_by||a->released_step==world.steps) {a->previous=nes_input_seat((int)seat+1);a->pressed=0;return;}
+    bool held=a->held_by!=0;
+    bool resizing=a->data[P_PlayerState]==8 ||
+        (a->data[P_PlayerState]==0&&a->data[P_PlayerCurrentSize]!=(a->data[P_PlayerHealth]<=0x10));
+    if((held&&!resizing)||a->released_step==world.steps) {a->previous=nes_input_seat((int)seat+1);a->pressed=0;return;}
     unsigned source=a->room;
     Room *r = &world.room[a->room];
     uint8_t after[2048], work[8192];
@@ -792,11 +795,13 @@ static void step_actor(unsigned seat) {
     if (a->room != world.actor[0].room) load_room(r);
     poke(0x10,frame_counter);
     push(a); camera(a,r); push_camera(a);
-    uint8_t buttons = nes_input_seat((int)seat+1);
-    a->pressed=buttons & (uint8_t)~a->previous;
+    uint8_t sampled=nes_input_seat((int)seat+1),buttons=held?0:sampled;
+    /* Held bodies still run their native shrink/grow handler, including its
+     * keyframes and CHR changes. Their controls remain with the carrier. */
+    a->pressed=held?0:buttons & (uint8_t)~a->previous;
     poke(SMB2_Player1JoypadHeld,buttons);
     poke(SMB2_Player1JoypadPress,a->pressed);
-    a->previous = buttons;
+    a->previous = sampled;
     /* Normal controllers run directly. Running their camera/upload scheduler
      * as well would overwrite the primary room's in-flight scroll work. Jar
      * handlers that return nonlocally retain the real enclosing JSR frame. */
@@ -1461,8 +1466,8 @@ void smb2_coop_play_debug(int id) {
     n+=(size_t)snprintf(fields+n,sizeof fields-n,"],\"links\":[");
     for(unsigned p=0;p<world.count;++p) {
         const Actor *a=&world.actor[p];
-        n+=(size_t)snprintf(fields+n,sizeof fields-n,"%s{\"seat\":%u,\"standing_on\":%u,\"held_by\":%u,\"carrying\":%u,\"vx\":%d,\"vy\":%d}",
-            p?",":"",p+1,a->standing_on,a->held_by,a->carrying,(int8_t)a->data[P_PlayerXVelocity],(int8_t)a->data[P_PlayerYVelocity]);
+        n+=(size_t)snprintf(fields+n,sizeof fields-n,"%s{\"seat\":%u,\"standing_on\":%u,\"held_by\":%u,\"carrying\":%u,\"vx\":%d,\"vy\":%d,\"size\":%u,\"state_timer\":%u}",
+            p?",":"",p+1,a->standing_on,a->held_by,a->carrying,(int8_t)a->data[P_PlayerXVelocity],(int8_t)a->data[P_PlayerYVelocity],a->data[P_PlayerCurrentSize],a->data[P_PlayerStateTimer]);
     }
     snprintf(fields+n,sizeof fields-n,"]");cyc_tcp_ok(id,fields);
 }
@@ -1470,14 +1475,16 @@ void smb2_coop_play_cheat(int id,const char *line) {
 #ifdef NESRECOMP_NET
     if(nes_netplay_active()) {cyc_tcp_err(id,"QA actor changes are unavailable during online play");return;}
 #endif
-    long seat=0,x=0,y=0,state=0,invulnerability=0,area=0;
+    long seat=0,x=0,y=0,state=0,invulnerability=0,area=0,health=0;
     cyc_tcp_long(line,"player",&seat);
     bool has_x=cyc_tcp_long(line,"x",&x),has_y=cyc_tcp_long(line,"y",&y);
     bool has_state=cyc_tcp_long(line,"state",&state),has_invuln=cyc_tcp_long(line,"invulnerability",&invulnerability);
     bool has_area=cyc_tcp_long(line,"area",&area);
+    bool has_health=cyc_tcp_long(line,"health",&health);
     if(!world.started||world.progressing||world.team_retry||!ram()[SMB2_AreaInitialized]||seat<1||seat>world.count||(has_x&&(x<0||x>2815))||
        (has_y&&(y< -256||y>2559))||(has_state&&(state<0||state>8))||
        (has_invuln&&(invulnerability<0||invulnerability>255))||
+       (has_health&&(health<0||health>63))||
        (has_area&&(seat==1||area<0||area>=10||world.progressing))) {
         cyc_tcp_err(id,"invalid co-op actor or coordinates");return;
     }
@@ -1504,6 +1511,7 @@ void smb2_coop_play_cheat(int id,const char *line) {
     if(has_y) {a->data[P_PlayerYHi]=(uint8_t)(y>>8);a->data[P_PlayerYLo]=(uint8_t)y;a->data[P_PlayerYVelocity]=0;a->data[P_PlayerYAcceleration]=0;}
     if(has_state) {a->data[P_PlayerState]=(uint8_t)state;a->data[P_PlayerStateTimer]=0;}
     if(has_invuln)a->data[P_DamageInvulnTime]=(uint8_t)invulnerability;
+    if(has_health)a->data[P_PlayerHealth]=(uint8_t)health;
     if(seat==1) {
         for(unsigned i=0;i<PLAYER_BYTES;++i)poke(player_address[i],a->data[i]);
         if(has_x||has_y) {camera(a,&world.room[a->room]);push_camera(a);poke(SMB2_NeedsScroll,0);}
