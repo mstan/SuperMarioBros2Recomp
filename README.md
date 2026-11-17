@@ -66,6 +66,14 @@ A new campaign resets selection and requires all four players to confirm again.
 The original Wart death, final door, ending, cast and final screen have also
 been checked, including continuation across native/interpreter snapshots.
 Broader bosses, authored warps and full campaign routes still require checks.
+The six World 1-6 boss exits now have native progression checks: Mouser,
+Tryclyde, Fryguy and Clawgrip activate in their authored rooms; forced damage
+lets their original phase/death handlers create the original terrain exit.
+Fryguy must create four flames and extinguish them before the last one creates
+the door. P2's native Up input, Bonus Chance and next-world entry advance the
+whole party and revive a waiting seat. Pending boss continuations match the
+native and interpreter executors, including World records and audio. These
+checks bypass ordinary attacks; they do not establish normal boss hit detection.
 
 Carried objects retain their complete native state across ordinary room changes,
 using an available destination slot instead of the original fixed slot five.
@@ -121,6 +129,10 @@ another approaching player and the next stage. `--warp 1|2|3|4` forces the nativ
 jar-entry state, then checks the original world-warp flow and party revival.
 Add `--race` to `--progress 2` or `--progress 4` for simultaneous warp/stage
 requests. `--game-over continue|new` checks retained or fresh roster behavior.
+`tests/smb2_coop_campaign_probe.py --exe <cycle executable> --rom <USA ROM>
+--out <new disposable directory> --stage 2|5|8|11|14|17` checks the corresponding
+World 1-6 boss through actual SDL action rows and original phase/death, terrain
+door, finisher bonus and next-world handlers, with forced damage prerequisites.
 `--subspace 1|2|3|4` checks authored potion pickup, throwing, native door entry,
 the mushroom handler's shared upgrade, and timed return. With `--subspace 2`,
 add `--subspace-peer separate|overlap` for different windows and both upgrades,

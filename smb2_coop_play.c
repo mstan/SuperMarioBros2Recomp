@@ -1595,6 +1595,7 @@ void smb2_coop_play_object_cheat(int id,const char *line) {
     cyc_tcp_long(line,"room",&room);cyc_tcp_long(line,"slot",&slot);
     bool has_hp=cyc_tcp_long(line,"health",&hp),has_state=cyc_tcp_long(line,"state",&state);
     bool has_carrier=cyc_tcp_long(line,"carry_by",&carrier);
+    bool damage=false;cyc_tcp_bool(line,"damage",&damage);
     if(!world.started||world.progressing||world.team_retry||!ram()[SMB2_AreaInitialized]||room<0||room>=world.rooms||slot<0||slot>=OBJECTS||
        (has_hp&&(hp<0||hp>255))||(has_state&&(state<0||state>7))||
        (has_carrier&&(carrier<1||carrier>world.count))) {cyc_tcp_err(id,"invalid native object adjustment");return;}
@@ -1610,6 +1611,10 @@ void smb2_coop_play_object_cheat(int id,const char *line) {
         if(carrier==1) {poke(SMB2_HoldingItem,1);poke(SMB2_ObjectBeingCarriedIndex,slot);}
     }
     if(has_hp)room_object_set((unsigned)room,O_EnemyHP,(unsigned)slot,(uint8_t)hp);
+    /* Force the hit prerequisite while retaining the original enemy's own
+     * damaged/death/phase handler. This offline QA action is not a hit test. */
+    if(damage)room_object_set((unsigned)room,O_EnemyCollision,(unsigned)slot,
+        (uint8_t)(room_object(&world.room[room],O_EnemyCollision,(unsigned)slot)|0x10));
     if(has_state) {
         room_object_set((unsigned)room,O_EnemyState,(unsigned)slot,(uint8_t)state);
         if(!state){world.room[room].object[slot].count=0;world.room[room].door_owner[slot]=0;world.room[room].exit_owner[slot]=0;}
