@@ -528,6 +528,14 @@
 #define SMB2_AnimateCHRRoutine_BANK 7
 #define SMB2_ApplyAreaTransition 0x946D
 #define SMB2_ApplyAreaTransition_BANK 0
+#define SMB2_ApplyObjectPhysicsX 0x9E50
+#define SMB2_ApplyObjectPhysicsX_BANK 1
+#define SMB2_ApplyObjectPhysicsX_Bank1 0xB90C
+#define SMB2_ApplyObjectPhysicsX_Bank1_BANK 0
+#define SMB2_ApplyObjectPhysicsY 0x9E4B
+#define SMB2_ApplyObjectPhysicsY_BANK 1
+#define SMB2_ApplyObjectPhysicsY_Bank1 0xB907
+#define SMB2_ApplyObjectPhysicsY_Bank1_BANK 0
 #define SMB2_AreaInitialization 0x801E
 #define SMB2_AreaInitialization_BANK 1
 #define SMB2_AreaMainRoutine 0x8010
@@ -546,10 +554,14 @@
 #define SMB2_CheckObjectHorizontalSpawnBoundaries_InitializePage_BANK 1
 #define SMB2_CheckObjectSpawnBoundaries 0x8256
 #define SMB2_CheckObjectSpawnBoundaries_BANK 1
+#define SMB2_CheckObjectVerticalSpawnBoundaries_InitializePage 0x8311
+#define SMB2_CheckObjectVerticalSpawnBoundaries_InitializePage_BANK 1
 #define SMB2_CopyLevelDataToMemory 0xF754
 #define SMB2_CopyLevelDataToMemory_BANK 7
 #define SMB2_DoAreaReset 0xF6DA
 #define SMB2_DoAreaReset_BANK 7
+#define SMB2_EnemyDestroy 0x89A9
+#define SMB2_EnemyDestroy_BANK 1
 #define SMB2_FollowCurrentAreaPointer 0xF6A1
 #define SMB2_FollowCurrentAreaPointer_BANK 7
 #define SMB2_HandleEnemyScreenBounds 0x88E8
@@ -560,6 +572,8 @@
 #define SMB2_HandlePlayerState_BANK 0
 #define SMB2_HealthBarTiles 0xBDEF
 #define SMB2_HealthBarTiles_BANK 1
+#define SMB2_HorizontalLevel_CheckScroll 0xE491
+#define SMB2_HorizontalLevel_CheckScroll_BANK 7
 #define SMB2_InitializeAreaHorizontal 0x8500
 #define SMB2_InitializeAreaHorizontal_BANK 0
 #define SMB2_InitializeAreaVertical 0x8000
@@ -574,6 +588,8 @@
 #define SMB2_LoseALife_BANK 0
 #define SMB2_NextSpriteFlickerSlot 0xF0E9
 #define SMB2_NextSpriteFlickerSlot_BANK 7
+#define SMB2_RememberAreaInitialState 0xF1AE
+#define SMB2_RememberAreaInitialState_BANK 7
 #define SMB2_RenderPlayer 0xF31A
 #define SMB2_RenderPlayer_BANK 7
 #define SMB2_RenderSprite 0x9B1B
@@ -598,3 +614,5 @@
 #define SMB2_TileQuadPointersHi_BANK 7
 #define SMB2_TileQuadPointersLo 0xF7E9
 #define SMB2_TileQuadPointersLo_BANK 7
+#define SMB2_VerticalLevel_CheckScroll 0xE4E5
+#define SMB2_VerticalLevel_CheckScroll_BANK 7

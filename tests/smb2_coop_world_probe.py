@@ -6,6 +6,8 @@ import subprocess
 import argparse
 import time
 import struct
+import atexit
+import shutil
 from smb2_coop_probe import mod_record
 
 root=Path(__file__).resolve().parents[1]
@@ -19,25 +21,30 @@ parser.add_argument('--deaths',action='store_true',help='Force native dying stat
 parser.add_argument('--first-fallen',type=int,choices=(1,2,3,4),default=2)
 parser.add_argument('--interp-only',action='store_true')
 parser.add_argument('--widescreen',choices=('fit','16:9','21:9','32:9'))
+parser.add_argument('--pool',action='store_true',help='Use native doors to bring four players to one room, then test distant activation and overlap')
 args=parser.parse_args()
-rooms_mode=args.rooms or args.pickup
+rooms_mode=args.rooms or args.pickup or args.pool
 assert not (rooms_mode and args.deaths),'Use separate room and death scenarios'
+assert not (args.pool and args.pickup),'Use separate pickup and pool scenarios'
 out=args.out.resolve()
 out.mkdir(parents=True,exist_ok=False)
 exe=args.exe.resolve()
 rom=args.rom.resolve()
+mods=out/'mods'
+shutil.copytree(exe.parent/'mods'/'packages',mods/'packages')
 timeline=out/'movement.input'
 timeline.write_text('0 -\n180 START\n182 -\n300 A\n302 -\n380 2:A\n382 2:-\n460 3:A\n462 3:-\n540 4:A\n542 4:-\n'+
     '1190 2:-\n1190 3:-\n1190 4:-\n'
     '1350 2:RIGHT\n1358 2:-\n1370 3:A\n1378 3:-\n'+
-    ('1460 2:UP\n1468 2:-\n'+('1570 2:B\n1578 2:-\n1740 UP\n1748 -\n' if args.pickup else '1600 UP\n1608 -\n') if rooms_mode else ''))
+    ('1460 2:UP\n1468 2:-\n'+('1570 2:B\n1578 2:-\n1740 UP\n1748 -\n' if args.pickup else '1600 UP\n1608 -\n') if rooms_mode else '')+
+    ('1650 2:RIGHT\n1660 2:-\n1800 3:UP\n1808 3:-\n2000 4:UP\n2008 4:-\n' if args.pool else ''))
 (out/'config.ini').write_text('[Audio]\nEnabled=1\nVolume=0\n[Video]\nFullscreen=0\n')
 with socket.socket() as reserve:
     reserve.bind(('127.0.0.1',0))
     port=reserve.getsockname()[1]
 log=(out/'run.log').open('w')
-p=subprocess.Popen([str(exe),str(rom),'--coop-players','4','--hidden','--no-save',
-    '--config',str(out/'config.ini'),'--window-input',str(timeline),'--exit-after','2400' if args.deaths else '2200' if args.pickup else '1900' if rooms_mode else '1500',
+p=subprocess.Popen([str(exe),str(rom),'--coop-players','4','--hidden','--no-save','--mods-root',str(mods),
+    '--config',str(out/'config.ini'),'--window-input',str(timeline),'--exit-after','2600' if args.pool else '2400' if args.deaths else '2200' if args.pickup else '1900' if rooms_mode else '1500',
     '--uncapped','--tcp',str(port)]+(['--interp-only'] if args.interp_only else [])+
     (['--widescreen',args.widescreen] if args.widescreen else []),cwd=out,stdout=log,stderr=subprocess.STDOUT,
     creationflags=subprocess.CREATE_NO_WINDOW if os.name=='nt' else 0,
@@ -60,11 +67,21 @@ def request(cmd,**kw):
     assert reply.get('ok'),reply
     return reply
 observed={}
+atexit.register(lambda:(out/'observed.json').write_text(json.dumps(observed,indent=2)))
+last_protected=0
 while p.poll() is None:
     state=request('state')
     frame=state['frame']
+    # These are movement/room/pool checks, not ordinary combat qualification.
+    # Activation now includes enemies that the old single camera never loaded.
+    if frame>=900 and frame-last_protected>=80:
+        for seat in range(1,5):request('smb2_coop_actor',player=seat,invulnerability=255)
+        last_protected=frame
     if frame>=1300 and 'before' not in observed:
         observed['before']=request('smb2_coop_world')
+        if args.pool:
+            observed['physics_check']=request('smb2_coop_physics_check')
+            assert observed['physics_check']['failures']==0,observed['physics_check']
     if frame>=1360 and 'move' not in observed:
         observed['move']=request('smb2_coop_world')
     if frame>=1390 and 'jump' not in observed:
@@ -115,7 +132,9 @@ while p.poll() is None:
         request('screenshot',layer='picture',path=str(out/'pulled.png'))
     if rooms_mode and frame>=1462 and 'door_input' not in observed:
         observed['door_input']=request('smb2_coop_world')
-    if rooms_mode and frame>=(1980 if args.pickup else 1780):
+    if args.pool and frame>=1675 and 'during_p1_door' not in observed:
+        observed['during_p1_door']=request('smb2_coop_world')
+    if rooms_mode and frame>=(1980 if args.pickup else 1780) and 'reunited' not in observed:
         observed['reunited']=request('smb2_coop_world')
         request('screenshot',layer='picture',path=str(out/'reunited.png'))
         request('save_state',path=str(out/'rooms.cycstate'))
@@ -128,6 +147,25 @@ while p.poll() is None:
                 'x':item_ram[0x15+slot]*256+item_ram[0x29+slot],
                 'y':item_ram[0x1f+slot]*256+item_ram[0x33+slot],
                 'timer':item_ram[0xa8+slot]}
+        if not args.pool:break
+        for seat in (3,4):request('smb2_coop_actor',player=seat,x=dx,y=dy,invulnerability=255)
+    if args.pool and frame>=2120 and 'pool_setup' not in observed:
+        observed['pool_setup']=request('smb2_coop_world')
+        shared=observed['pool_setup']['actors'][0]['room']
+        assert all(a['room']==shared for a in observed['pool_setup']['actors']),observed['pool_setup']
+        for seat,x in enumerate((128,640,1152,1664),1):
+            request('smb2_coop_actor',player=seat,x=x,y=160,invulnerability=255)
+    if args.pool and frame>=2200 and 'pool_before' not in observed:
+        observed['pool_before']=request('smb2_coop_world')
+        observed['objects_before']=request('smb2_coop_objects',room=shared)
+        request('screenshot',layer='picture',path=str(out/'four-distant-views.png'))
+    if args.pool and frame>=2230 and 'pool_after' not in observed:
+        observed['pool_after']=request('smb2_coop_world')
+        observed['objects_after']=request('smb2_coop_objects',room=shared)
+        for seat in (3,4):request('smb2_coop_actor',player=seat,x=128,y=160,invulnerability=255)
+    if args.pool and frame>=2320:
+        observed['overlap']=request('smb2_coop_objects',room=shared)
+        request('save_state',path=str(out/'pool.cycstate'))
         break
 if rooms_mode or args.deaths:
     request('menu',**{'open':True})
@@ -179,3 +217,22 @@ if args.deaths:
     assert all(not a['fallen'] for a in retry),retry
     assert [a['character'] for a in retry]==[a['character'] for a in before]
     print('PASS: native individual death waits without stock loss; full team wipe spends one life and retries all four with the same roster',flush=True)
+if args.pool:
+    assert observed['during_p1_door']['actors'][1]['x']>observed['separated']['actors'][1]['x']
+    nodes=observed['objects_before']['objects']
+    assert len(nodes)>9,nodes
+    assert any(o['slot']>=9 and o['sprites']>0 for o in nodes),nodes
+    for key in ('objects_before','objects_after','overlap'):
+        authored=[o['source'] for o in observed[key]['objects'] if o['source']<128]
+        assert len(authored)==len(set(authored)),(key,authored)
+    step_delta=observed['pool_after']['steps']-observed['pool_before']['steps']
+    later={o['slot']:o for o in observed['objects_after']['objects']}
+    advanced=0
+    for o in nodes:
+        if o['slot'] in later and later[o['slot']]['source']==o['source']:
+            delta=later[o['slot']]['updates']-o['updates']
+            assert 0<=delta<=step_delta+1,(step_delta,o,later[o['slot']])
+            advanced+=delta>0
+    assert advanced>=4,(advanced,nodes)
+    assert observed['pool_after']['failures']==0,observed['pool_after']
+    print('PASS: more than nine shared native objects, distant-view art, once-per-step updates and unduplicated overlap',flush=True)

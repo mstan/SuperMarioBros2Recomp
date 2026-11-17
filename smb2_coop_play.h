@@ -7,4 +7,6 @@ void smb2_coop_play_frame_end(void);
 const uint32_t *smb2_coop_play_present(int *width, int *height);
 void smb2_coop_play_debug(int id);
 void smb2_coop_play_room_debug(int id,const char *line);
+void smb2_coop_play_objects_debug(int id,const char *line);
+void smb2_coop_play_physics_check(int id);
 void smb2_coop_play_cheat(int id,const char *line);

@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import subprocess
 import zlib
+from smb2_object_profile import emit as emit_objects
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -40,7 +41,9 @@ def main():
               'InitializeAreaHorizontal', 'InitializeAreaVertical', 'DoAreaReset',
               'ApplyAreaTransition', 'LoadWorldCHRBanks', 'NextSpriteFlickerSlot',
               'AnimateCHRRoutine', 'SetAreaStartPage', 'RunFrame_Horizontal', 'RunFrame_Vertical'}
-    wanted.add('LoseALife')
+    wanted.update(('LoseALife','CheckObjectVerticalSpawnBoundaries_InitializePage','EnemyDestroy'))
+    wanted.update(('ApplyObjectPhysicsX','ApplyObjectPhysicsY','ApplyObjectPhysicsX_Bank1','ApplyObjectPhysicsY_Bank1'))
+    wanted.update(('HorizontalLevel_CheckScroll','VerticalLevel_CheckScroll','RememberAreaInitialState'))
     rom = {}; bank = None
     for line in (src/'smb2.lst').read_text().splitlines():
         m = re.search(r'\.include "src/prg-([0-9a-f])-([0-9a-f]).asm"', line)
@@ -54,6 +57,7 @@ def main():
     for name, (addr, bank) in sorted(rom.items()):
         out += [f'#define SMB2_{name} 0x{addr:04X}', f'#define SMB2_{name}_BANK {bank}']
     (ROOT/'smb2_symbols.h').write_text('\n'.join(out)+'\n', newline='\n')
+    emit_objects(ROOT,ram,(src/'smb2.lst').read_text())
     print(f'Verified USA ROM; wrote {len(ram)} RAM and {len(rom)} ROM labels')
 
 if __name__ == '__main__': main()

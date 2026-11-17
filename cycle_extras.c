@@ -43,7 +43,9 @@ static void tcp_coop(int id,const char *line) {(void)line;smb2_coop_debug(id);}
 static void tcp_world(int id,const char *line) {(void)line;smb2_coop_play_debug(id);}
 static void tcp_actor(int id,const char *line) {smb2_coop_play_cheat(id,line);}
 static void tcp_room(int id,const char *line) {smb2_coop_play_room_debug(id,line);}
-static void tcp_setup(void *ctx) {(void)ctx;cyc_tcp_register("smb2_ws_state","widescreen terrain, viewport and resident diagnostics",tcp_state);cyc_tcp_register("smb2_coop_state","co-op roster and selection state",tcp_coop);cyc_tcp_register("smb2_coop_world","co-op actor positions and room ownership",tcp_world);cyc_tcp_register("smb2_coop_actor","offline QA actor position/state: player, x, y, state, invulnerability",tcp_actor);cyc_tcp_register("smb2_coop_room","read cached room memory: room, addr, len",tcp_room);}
+static void tcp_objects(int id,const char *line) {smb2_coop_play_objects_debug(id,line);}
+static void tcp_physics(int id,const char *line) {(void)line;smb2_coop_play_physics_check(id);}
+static void tcp_setup(void *ctx) {(void)ctx;cyc_tcp_register("smb2_ws_state","widescreen terrain, viewport and resident diagnostics",tcp_state);cyc_tcp_register("smb2_coop_state","co-op roster and selection state",tcp_coop);cyc_tcp_register("smb2_coop_world","co-op actor positions and room ownership",tcp_world);cyc_tcp_register("smb2_coop_actor","offline QA actor position/state: player, x, y, state, invulnerability",tcp_actor);cyc_tcp_register("smb2_coop_room","read cached room memory: room, addr, len",tcp_room);cyc_tcp_register("smb2_coop_objects","shared native object identities and update counts: room",tcp_objects);cyc_tcp_register("smb2_coop_physics_check","offline native object-physics arithmetic qualification",tcp_physics);}
 const CycHostExtras *cyc_host_extras(void) {
     static const CycHostOption options[]={
         {"--coop-players",true,"1|2|3|4: co-op development roster"},

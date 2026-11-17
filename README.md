@@ -19,8 +19,10 @@ behind, followed by P1 joining P2 in the outdoor area. Room caches retain terrai
 objects and palette state, and a room's world logic runs once per frame. A native
 grass pickup stays consumed when another player arrives. Object updates use their
 carrier or the nearest living character in the room, and native object art is
-captured separately for each view. The original nine object slots remain a limit;
-activation around all players and a larger shared pool are still required. Broader
+captured separately for each view. A 127-slot native object pool replaces the
+original nine slots, and activation follows the union of the players' views.
+The four-player runtime check exercises 11 authored objects at once, independent
+movement during P1's room transition, and deduplicated overlaps. Broader
 spawn/consumption qualification, teammate interactions, shared progression,
 jars/Subspace and online personal views remain under development. The preview
 is disabled by default and is not a campaign-qualified multiplayer release.
@@ -51,6 +53,11 @@ without changing the saved widescreen selection.
 Use `--deaths` for individual waiting and team retry; `--first-fallen 1` exercises
 P1's separate native controller path. `--interp-only` and `--widescreen 16:9`
 also work with these runtime scenarios.
+`--pool` brings all four players through original doors, spreads their cameras,
+checks native actor identities/update counts, and compares the replacement
+object movement against 1,440 original-ROM arithmetic cases. The probes protect
+players to isolate these checks from ordinary combat, and each uses its own
+settings, Mods and recording directories.
 
 ## Downloads
 

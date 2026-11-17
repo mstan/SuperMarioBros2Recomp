@@ -32,11 +32,14 @@ def main():
     exe, rom, out = args.exe.resolve(), args.rom.resolve(), args.out.resolve()
     assert zlib.crc32(rom.read_bytes()[16:]) == 0x57ac67af
     out.mkdir(parents=True, exist_ok=False)
+    baseline_mods=out/'baseline-mods'
+    shutil.copytree(exe.parent/'mods'/'packages',baseline_mods/'packages')
     timeline = out/'selection.input'
     timeline.write_text('0 -\n180 START\n182 -\n300 A\n302 -\n'
                         '380 2:A\n382 -\n460 3:A\n462 -\n540 4:A\n542 -\n')
 
     def run(name, extra, success=True):
+        if '--mods-root' not in extra:extra=['--mods-root',baseline_mods,*extra]
         with (out/f'{name}.log').open('w') as log:
             result = subprocess.run([str(exe), str(rom), '--no-save', *map(str, extra)],
                                     cwd=out, stdout=log, stderr=subprocess.STDOUT,
