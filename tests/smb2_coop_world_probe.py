@@ -32,8 +32,10 @@ parser.add_argument('--contacts',action='store_true',help='Place all four beside
 parser.add_argument('--contact-nearest',type=int,choices=(1,2,3,4),default=1,help='Closest seat for the AI binding in the native contact fixture')
 parser.add_argument('--friendly-bomb',action='store_true',help='After hostile-contact control, pull/throw a native bomb and overlap its explosion without invulnerability; use --contacts')
 parser.add_argument('--held-bomb',action='store_true',help='Let the friendly bomb expire while still held; use --friendly-bomb')
+parser.add_argument('--heart',type=int,choices=(1,2,3,4),help='After actual hostile damage, force the eighth defeat and verify only this native heart collector heals; use --contacts')
 parser.add_argument('--subspace',nargs='?',type=int,const=2,choices=(1,2,3,4),help='Seat using an authored potion, native door, mushroom and timed return')
 parser.add_argument('--subspace-peer',choices=('separate','overlap'),help='P3 visits another window or the same cached Subspace; use --subspace 2')
+parser.add_argument('--subspace-retry',action='store_true',help='After native mushroom collection, force a team wipe, preserve stage upgrades, then check their native reset on warp advancement')
 parser.add_argument('--jar',type=int,choices=(1,2,3,4),help='Enter an authored pointer jar and use the native above-top return')
 parser.add_argument('--jar-generic',action='store_true',help='Use the authored one-screen regular jar instead of a pointer jar')
 parser.add_argument('--jar-peer',action='store_true',help='A second player shares the jar, returns later, then checks cached re-entry; use --jar 1 or 2')
@@ -62,6 +64,7 @@ assert not(args.progress and (rooms_mode or deaths_mode)),'Use a separate campai
 assert not(args.warp and (args.progress or rooms_mode or deaths_mode)),'Use a separate warp scenario'
 assert not(args.race and args.progress not in (2,4)),'The race uses --progress 2 or 4'
 assert not(args.subspace_peer and args.subspace!=2),'The Subspace peer case uses --subspace 2'
+assert not(args.subspace_retry and (not args.subspace or args.carried_subspace)),'The upgrade retry case requires native mushroom collection'
 assert not(args.jar_peer and args.jar not in (1,2)),'The jar peer case uses --jar 1 or 2'
 assert not(args.key and (args.jar!=2 or not args.jar_peer or args.jar_generic)),'The key case uses --jar 2 --jar-peer'
 assert not(args.teammate_door and not args.teammates),'The carried-door case uses --teammates'
@@ -71,6 +74,7 @@ assert not(args.carried_subspace and (args.subspace!=2 or args.subspace_peer)),'
 assert not(args.contacts and not args.pool),'The native contact case uses --pool'
 assert not(args.friendly_bomb and not args.contacts),'The friendly bomb case uses --contacts'
 assert not(args.held_bomb and not args.friendly_bomb),'The held bomb case uses --friendly-bomb'
+assert not(args.heart and (not args.contacts or args.friendly_bomb)),'The heart case uses --contacts without a bomb'
 out=args.out.resolve()
 out.mkdir(parents=True,exist_ok=False)
 exe=args.exe.resolve()
@@ -95,10 +99,12 @@ if args.subspace:
         if args.subspace==1:f.write('1420 UP\n1428 -\n')
         for frame,button in ((1470,'B'),(1570,'B'),(1940 if args.carried_subspace else 1840,'UP')):
             f.write(f'{frame+subspace_delay} {subspace_prefix}{button}\n{frame+subspace_delay+8} {subspace_prefix}-\n')
+        if not args.carried_subspace:f.write(f'{1960+subspace_delay} {subspace_prefix}B\n{1968+subspace_delay} {subspace_prefix}-\n')
         if args.carried_subspace:f.write('1840 2:B\n1848 2:-\n2090 2:B\n2098 2:-\n')
         if args.subspace_peer:
             for frame,button in ((1520,'B'),(1620 if args.subspace_peer=='separate' else 1790,'B'),(1890 if args.subspace_peer=='separate' else 2060,'UP')):
                 f.write(f'{frame} 3:{button}\n{frame+8} 3:-\n')
+            if args.subspace_peer=='separate':f.write('2170 3:B\n2178 3:-\n')
 if args.jar:
     with timeline.open('a') as f:
         f.write(f'1470 {jar_prefix}DOWN\n1480 {jar_prefix}-\n')
@@ -122,7 +128,7 @@ with socket.socket() as reserve:
     port=reserve.getsockname()[1]
 log=(out/'run.log').open('w')
 p=subprocess.Popen([str(exe),str(rom),'--coop-players','4','--hidden','--no-save','--mods-root',str(mods),
-    '--config',str(out/'config.ini'),'--window-input',str(timeline),'--exit-after','3100' if args.friendly_bomb else '2100' if args.teammate_door else '1900' if args.teammates else '2400' if args.jar else '2800' if args.subspace else '4100' if args.game_over=='new' else '3300' if args.game_over else str(3600+progress_delay) if args.progress else '3000' if args.warp else '2800' if args.transfer else '2600' if args.pool else '2400' if deaths_mode or args.doors else '2200' if pickup_mode else '1900' if rooms_mode else '1500',
+    '--config',str(out/'config.ini'),'--window-input',str(timeline),'--exit-after','5000' if args.subspace_retry else '3100' if args.friendly_bomb else '2100' if args.teammate_door else '1900' if args.teammates else '2400' if args.jar else '2800' if args.subspace else '4100' if args.game_over=='new' else '3300' if args.game_over else str(3600+progress_delay) if args.progress else '3000' if args.warp else '2800' if args.transfer else '2600' if args.pool else '2400' if deaths_mode or args.doors else '2200' if pickup_mode else '1900' if rooms_mode else '1500',
     '--uncapped','--tcp',str(port)]+(['--interp-only'] if args.interp_only else [])+
     (['--widescreen',args.widescreen] if args.widescreen else []),cwd=out,stdout=log,stderr=subprocess.STDOUT,
     creationflags=subprocess.CREATE_NO_WINDOW if os.name=='nt' else 0,
@@ -521,10 +527,9 @@ while p.poll() is None:
                 request('save_state',path=str(out/'subspace-carried.cycstate'))
             else:
                 mushroom=next(o for o in observed['subspace_objects']['objects'] if o['type']==0x3f)
-                request('smb2_coop_actor',player=seat,x=mushroom['x'],y=mushroom['y']-16)
-                # Force ownership only; the original mushroom handler applies the
-                # upgrade/healing and stage consumption, without completion cheats.
-                request('smb2_coop_object',room=actor['room'],slot=mushroom['slot'],carry_by=seat)
+                request('smb2_coop_actor',player=seat,x=mushroom['x'],y=mushroom['y']-32)
+                # Native B pickup and the mushroom handler apply the upgrade.
+                request('save_state',path=str(out/'mushroom-pickup-pending.cycstate'))
             request('screenshot',layer='picture',path=str(out/'subspace.png'))
         if args.carried_subspace and frame>=2150 and 'subspace_release' not in observed:
             observed['subspace_release']=request('smb2_coop_world')
@@ -546,8 +551,7 @@ while p.poll() is None:
             if args.subspace_peer=='separate':
                 assert one['room']!=two['room'],observed['peer_visit']
                 mushroom=next(o for o in objects['objects'] if o['type']==0x3f and o['state']==1)
-                request('smb2_coop_actor',player=3,x=mushroom['x'],y=mushroom['y']-16)
-                request('smb2_coop_object',room=two['room'],slot=mushroom['slot'],carry_by=3)
+                request('smb2_coop_actor',player=3,x=mushroom['x'],y=mushroom['y']-32)
             else:
                 assert one['room']==two['room'] and two['subspace_timer']>one['subspace_timer'],observed['peer_visit']
                 assert not any(o['type']==0x3f and o['state']==1 for o in objects['objects']),objects
@@ -566,7 +570,32 @@ while p.poll() is None:
             assert observed['subspace_return']['failures']==0,observed['subspace_return']
             if args.subspace_peer or args.carried_subspace:
                 assert observed['subspace_return']['actors'][2]['room']==room and observed['subspace_return']['actors'][2]['return_room']==0,observed['subspace_return']
-            break
+            if args.subspace_retry:
+                observed['upgrade_flags']=request('read_ram',addr=0x4fb,len=2)['hex']
+                for a in observed['subspace_return']['actors']:
+                    if not a['fallen']:request('smb2_coop_actor',player=a['seat'],y=a['y']+512,state=7)
+                request('save_state',path=str(out/'upgrade-wipe-pending.cycstate'))
+            else:break
+        if args.subspace_retry and 'subspace_return' in observed and frame>=3000 and 'upgrade_retry' not in observed:
+            w=request('smb2_coop_world')
+            if w['ready'] and w['steps']<observed['subspace_return']['steps']:
+                observed['upgrade_retry']=w
+                assert w['lives']==observed['subspace_return']['lives']-1 and not w['failures'],w
+                cap=observed['subspace_return']['actors'][0]['max_health']
+                assert all(not a['fallen'] and a['max_health']==cap and a['health']==31+16*cap for a in w['actors']),w
+                assert [a['character'] for a in w['actors']]==[a['character'] for a in observed['subspace_return']['actors']],w
+                assert request('read_ram',addr=0x4fb,len=2)['hex']==observed['upgrade_flags']
+                # Force native warp entry, as in --warp; do not set its outcome.
+                request('smb2_coop_actor',player=3,y=(w['actors'][2]['y']&~15)+15,state=4)
+                request('save_state',path=str(out/'upgrade-warp-pending.cycstate'))
+        if args.subspace_retry and 'upgrade_retry' in observed and frame>=4000:
+            w=request('smb2_coop_world')
+            if w['ready'] and all(a['level']==9 for a in w['actors']):
+                observed['upgrade_stage_reset']=w
+                assert not w['failures'] and w['lives']==observed['upgrade_retry']['lives'],w
+                assert all(not a['fallen'] and a['max_health']==0 and a['health']==31 for a in w['actors']),w
+                assert request('read_ram',addr=0x4fb,len=2)['hex']=='0000'
+                break
     if args.progress and frame>=1420 and 'campaign_setup' not in observed:
         observed['campaign_setup']=request('smb2_coop_world')
         fallen=3 if args.race or args.progress==2 else 2
@@ -811,6 +840,16 @@ while p.poll() is None:
         assert 0<target_after['updates']-target['updates']<=observed['contact_after']['steps']-observed['contact_before']['steps']+1
         assert observed['contact_after']['failures']==0,observed['contact_after']
         request('screenshot',layer='picture',path=str(out/'all-player-hostile-contact.png'))
+        if args.heart:
+            for seat in range(1,5):request('smb2_coop_actor',player=seat,x=target['x']-96,y=176,invulnerability=255)
+            # Set the prerequisite kill count and defeat this real enemy;
+            # native dead physics, EnemyDeathMaybe and pickup still execute.
+            request('write_ram',addr=0x4ad,val=7)
+            request('smb2_coop_object',room=shared,slot=target['slot'],health=0,state=2)
+            observed['heart_defeat']=request('smb2_coop_world')
+            request('save_state',path=str(out/'heart-defeat-pending.cycstate'))
+            request('menu',**{'open':False})
+            continue
         if not args.friendly_bomb:break
         # Reuse the undamaged setup. Replace one authored grass tile for direct
         # bomb access; the game's native pull, throw, countdown and blast run.
@@ -825,6 +864,25 @@ while p.poll() is None:
         observed['bomb_setup']=request('smb2_coop_world')
         assert all(a['health']==31 for a in observed['bomb_setup']['actors']),observed['bomb_setup']
         request('menu',**{'open':False})
+    if args.heart and frame>=2240 and 'heart_created' not in observed:
+        request('menu',**{'open':True})
+        objects=request('smb2_coop_objects',room=shared)['objects']
+        observed['heart_created']=objects
+        heart=next(o for o in objects if o['type']==0 and o['state']==1)
+        assert int(request('read_ram',addr=0x4ad,len=1)['hex'],16)==0
+        request('smb2_coop_actor',player=args.heart,x=heart['x'],y=heart['y']-16)
+        observed['heart_pickup_setup']=request('smb2_coop_world')
+        assert all(a['health']==15 for a in observed['heart_pickup_setup']['actors']),observed['heart_pickup_setup']
+        request('save_state',path=str(out/'heart-pickup-pending.cycstate'))
+        request('menu',**{'open':False})
+    if args.heart and frame>=2260 and 'heart_collected' not in observed:
+        observed['heart_collected']=request('smb2_coop_world')
+        assert [a['health'] for a in observed['heart_collected']['actors']]==[31 if s==args.heart else 15 for s in range(1,5)],observed['heart_collected']
+        assert all(a['max_health']==0 for a in observed['heart_collected']['actors']),observed['heart_collected']
+        assert not any(o['type']==0 and o['state']==1 for o in request('smb2_coop_objects',room=shared)['objects'])
+        assert not observed['heart_collected']['failures'],observed['heart_collected']
+        request('screenshot',layer='picture',path=str(out/'heart-collected.png'))
+        break
     if args.friendly_bomb and frame>=2440 and 'bomb_pulled' not in observed:
         observed['bomb_pulled']=request('smb2_coop_world')
         assert observed['bomb_pulled']['actors'][0]['holding'],observed['bomb_pulled']
@@ -913,6 +971,9 @@ if args.subspace:
     print('PASS: carried teammate follows the native Subspace door, releases, and retains its independent timed return' if args.carried_subspace else 'PASS: native potion/door Subspace entry and timed independent return; mushroom handler upgrades/heals living and fallen teammates',flush=True)
     if args.subspace_peer:
         print('PASS: distinct Subspace windows and both upgrades' if args.subspace_peer=='separate' else 'PASS: shared cached Subspace, no duplicate upgrade, independent overlapping return timers',flush=True)
+    if args.subspace_retry:
+        assert 'upgrade_stage_reset' in observed,'Native stage advancement must reset stage-scoped upgrades'
+        print('PASS: one-life native retry preserves stage upgrades and roster; native warp advancement resets upgrade capacity/consumption',flush=True)
 if rooms_mode:
     sep=observed['separated']['actors'];joined=observed['reunited']['actors']
     assert observed['separated']['failures']==0 and observed['reunited']['failures']==0
@@ -1005,6 +1066,9 @@ if args.warp:
     assert [a['character'] for a in advanced['actors']]==[a['character'] for a in before],advanced
     print('PASS: native warp-jar handler advances all four to world 4 with team stock, coins and roster retained',flush=True)
 if args.contacts:print('PASS: one native enemy damages all four nearby players, with one AI update per simulation step',flush=True)
+if args.heart:
+    assert 'heart_collected' in observed,'The native heart must be created and collected'
+    print('PASS: forced eighth defeat produces a native heart; only its actual collector heals, with no shared capacity change',flush=True)
 if args.friendly_bomb:
     assert 'bomb_result' in observed,'The native bomb did not complete its explosion fixture'
     print('PASS: native bomb expires while held without friendly damage or invulnerability' if args.held_bomb else 'PASS: native player-thrown bomb explodes against all four without friendly damage or invulnerability',flush=True)
