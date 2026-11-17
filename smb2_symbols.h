@@ -552,6 +552,8 @@
 #define SMB2_CharacterPalette_BANK 5
 #define SMB2_CharacterStats 0x83CD
 #define SMB2_CharacterStats_BANK 5
+#define SMB2_CheckObjectCollision_Loop 0xB63B
+#define SMB2_CheckObjectCollision_Loop_BANK 1
 #define SMB2_CheckObjectHorizontalSpawnBoundaries_InitializePage 0x827D
 #define SMB2_CheckObjectHorizontalSpawnBoundaries_InitializePage_BANK 1
 #define SMB2_CheckObjectSpawnBoundaries 0x8256

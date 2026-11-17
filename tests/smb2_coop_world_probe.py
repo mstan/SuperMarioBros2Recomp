@@ -28,6 +28,10 @@ parser.add_argument('--first-fallen',type=int,choices=(1,2,3,4),default=2)
 parser.add_argument('--interp-only',action='store_true')
 parser.add_argument('--widescreen',choices=('fit','16:9','21:9','32:9'))
 parser.add_argument('--pool',action='store_true',help='Use native doors to bring four players to one room, then test distant activation and overlap')
+parser.add_argument('--contacts',action='store_true',help='Place all four beside one native enemy, retaining hostile damage and one AI update per step; use --pool')
+parser.add_argument('--contact-nearest',type=int,choices=(1,2,3,4),default=1,help='Closest seat for the AI binding in the native contact fixture')
+parser.add_argument('--friendly-bomb',action='store_true',help='After hostile-contact control, pull/throw a native bomb and overlap its explosion without invulnerability; use --contacts')
+parser.add_argument('--held-bomb',action='store_true',help='Let the friendly bomb expire while still held; use --friendly-bomb')
 parser.add_argument('--subspace',nargs='?',type=int,const=2,choices=(1,2,3,4),help='Seat using an authored potion, native door, mushroom and timed return')
 parser.add_argument('--subspace-peer',choices=('separate','overlap'),help='P3 visits another window or the same cached Subspace; use --subspace 2')
 parser.add_argument('--jar',type=int,choices=(1,2,3,4),help='Enter an authored pointer jar and use the native above-top return')
@@ -60,6 +64,9 @@ assert not(args.jar_peer and args.jar not in (1,2)),'The jar peer case uses --ja
 assert not(args.teammate_door and not args.teammates),'The carried-door case uses --teammates'
 assert not(args.teammate_death and (not args.teammates or args.teammate_door)),'The carried death case uses --teammates without a door'
 assert not(args.carried_subspace and (args.subspace!=2 or args.subspace_peer)),'The carried Subspace case uses --subspace 2 alone'
+assert not(args.contacts and not args.pool),'The native contact case uses --pool'
+assert not(args.friendly_bomb and not args.contacts),'The friendly bomb case uses --contacts'
+assert not(args.held_bomb and not args.friendly_bomb),'The held bomb case uses --friendly-bomb'
 out=args.out.resolve()
 out.mkdir(parents=True,exist_ok=False)
 exe=args.exe.resolve()
@@ -98,6 +105,8 @@ if args.teammates:
         f.write(f'1510 {prefix}B\n1518 {prefix}-\n1590 {prefix}RIGHT\n1620 {prefix}-\n')
         if not args.teammate_death:
             f.write(f'1670 {prefix}UP\n1678 {prefix}-\n1820 {prefix}RIGHT\n1840 {prefix}-\n1870 {prefix}B\n1878 {prefix}-\n' if args.teammate_door else f'1670 {prefix}B\n1678 {prefix}-\n')
+if args.friendly_bomb:
+    with timeline.open('a') as f:f.write('2370 B\n2378 -\n'+('' if args.held_bomb else '2470 B\n2478 -\n'))
 timeline.write_text(''.join(sorted(timeline.read_text().splitlines(keepends=True),key=lambda line:int(line.split()[0]))))
 (out/'config.ini').write_text('[Audio]\nEnabled=1\nVolume=0\n[Video]\nFullscreen=0\n')
 with socket.socket() as reserve:
@@ -105,7 +114,7 @@ with socket.socket() as reserve:
     port=reserve.getsockname()[1]
 log=(out/'run.log').open('w')
 p=subprocess.Popen([str(exe),str(rom),'--coop-players','4','--hidden','--no-save','--mods-root',str(mods),
-    '--config',str(out/'config.ini'),'--window-input',str(timeline),'--exit-after','2100' if args.teammate_door else '1900' if args.teammates else '2400' if args.jar else '2800' if args.subspace else '4100' if args.game_over=='new' else '3300' if args.game_over else str(3600+progress_delay) if args.progress else '3000' if args.warp else '2800' if args.transfer else '2600' if args.pool else '2400' if deaths_mode or args.doors else '2200' if pickup_mode else '1900' if rooms_mode else '1500',
+    '--config',str(out/'config.ini'),'--window-input',str(timeline),'--exit-after','3100' if args.friendly_bomb else '2100' if args.teammate_door else '1900' if args.teammates else '2400' if args.jar else '2800' if args.subspace else '4100' if args.game_over=='new' else '3300' if args.game_over else str(3600+progress_delay) if args.progress else '3000' if args.warp else '2800' if args.transfer else '2600' if args.pool else '2400' if deaths_mode or args.doors else '2200' if pickup_mode else '1900' if rooms_mode else '1500',
     '--uncapped','--tcp',str(port)]+(['--interp-only'] if args.interp_only else [])+
     (['--widescreen',args.widescreen] if args.widescreen else []),cwd=out,stdout=log,stderr=subprocess.STDOUT,
     creationflags=subprocess.CREATE_NO_WINDOW if os.name=='nt' else 0,
@@ -179,7 +188,7 @@ while p.poll() is None:
         if args.game_over:request('write_ram',addr=0x4ed,val=1)
     # These are movement/room/pool checks, not ordinary combat qualification.
     # Activation now includes enemies that the old single camera never loaded.
-    if frame>=900 and frame-last_protected>=80 and not(args.teammates and frame>=1640):
+    if frame>=900 and frame-last_protected>=80 and not(args.teammates and frame>=1640) and not(args.contacts and frame>=2100):
         if request('smb2_coop_world')['ready']:
             for seat in range(1,5):request('smb2_coop_actor',player=seat,invulnerability=255)
         last_protected=frame
@@ -659,17 +668,88 @@ while p.poll() is None:
     if args.pool and frame>=2132 and 'character_lineup' not in observed:
         observed['character_lineup']=request('smb2_coop_world')
         request('screenshot',layer='picture',path=str(out/'character-lineup.png'))
-        for seat,x in enumerate((128,640,1152,1664),1):
-            request('smb2_coop_actor',player=seat,x=x,y=160,invulnerability=255)
-    if args.pool and frame>=2200 and 'pool_before' not in observed:
+        if args.contacts:
+            request('menu',**{'open':True})
+            objects=request('smb2_coop_objects',room=shared)['objects']
+            target=next(o for o in objects if o['type']==1 and o['state']==1 and 200<o['x']<1500)
+            observed['contact_target']=target
+            for o in objects:
+                if o['slot']!=target['slot']:request('smb2_coop_object',room=shared,slot=o['slot'],state=0)
+            for seat in range(1,5):
+                request('smb2_coop_actor',player=seat,x=target['x']+(4 if seat==args.contact_nearest else 6),y=target['y']-16,state=0,invulnerability=0)
+            observed['contact_before']=request('smb2_coop_world')
+            assert all(a['health']==31 for a in observed['contact_before']['actors']),observed['contact_before']
+            request('save_state',path=str(out/'native-contacts-pending.cycstate'))
+            request('menu',**{'open':False})
+        else:
+            for seat,x in enumerate((128,640,1152,1664),1):
+                request('smb2_coop_actor',player=seat,x=x,y=160,invulnerability=255)
+    if args.contacts and frame>=2140 and 'contact_after' not in observed:
+        request('menu',**{'open':True})
+        observed['contact_after']=request('smb2_coop_world')
+        assert all(a['health']==15 for a in observed['contact_after']['actors']),observed['contact_after']
+        target_after=next(o for o in request('smb2_coop_objects',room=shared)['objects'] if o['slot']==target['slot'])
+        observed['contact_target_after']=target_after
+        assert 0<target_after['updates']-target['updates']<=observed['contact_after']['steps']-observed['contact_before']['steps']+1
+        assert observed['contact_after']['failures']==0,observed['contact_after']
+        request('screenshot',layer='picture',path=str(out/'all-player-hostile-contact.png'))
+        if not args.friendly_bomb:break
+        # Reuse the undamaged setup. Replace one authored grass tile for direct
+        # bomb access; the game's native pull, throw, countdown and blast run.
+        request('load_state',path=str(out/'native-contacts-pending.cycstate'))
+        objects=request('smb2_coop_objects',room=shared)['objects']
+        for o in objects:request('smb2_coop_object',room=shared,slot=o['slot'],state=0)
+        terrain=bytes.fromhex(request('read_ram',addr=0x6000,len=2400)['hex'])
+        grass=next(i for i,t in enumerate(terrain) if t==0x44)
+        gx=(grass//240)*256+(grass%16)*16;gy=((grass%240)//16)*16-16
+        request('write_ram',addr=0x6000+grass,val=0x48)
+        for seat in range(1,5):request('smb2_coop_actor',player=seat,x=gx if seat==1 else gx+96,y=gy,state=0,invulnerability=0)
+        observed['bomb_setup']=request('smb2_coop_world')
+        assert all(a['health']==31 for a in observed['bomb_setup']['actors']),observed['bomb_setup']
+        request('menu',**{'open':False})
+    if args.friendly_bomb and frame>=2440 and 'bomb_pulled' not in observed:
+        observed['bomb_pulled']=request('smb2_coop_world')
+        assert observed['bomb_pulled']['actors'][0]['holding'],observed['bomb_pulled']
+        bomb_slot=observed['bomb_pulled']['actors'][0]['carried']
+        bomb=next(o for o in request('smb2_coop_objects',room=shared)['objects'] if o['slot']==bomb_slot)
+        assert bomb['type']==0x37,bomb
+    if args.friendly_bomb and frame>=2490 and 'bomb_result' not in observed:
+        bomb=next((o for o in request('smb2_coop_objects',room=shared)['objects'] if o['slot']==bomb_slot),None)
+        if bomb and bomb['state'] in (1,4):
+            assert bomb['friendly']==1,bomb
+            for seat in range(1,5):
+                if seat!=1 or not bomb['carried']:
+                    request('smb2_coop_actor',player=seat,x=bomb['x']+4,y=bomb['y']-16,state=0,invulnerability=0)
+            if bomb['state']==4 and 'bomb_exploding' not in observed:
+                observed['bomb_exploding']={'object':bomb,'world':request('smb2_coop_world')}
+                request('save_state',path=str(out/'friendly-explosion.cycstate'))
+            if 'bomb_exploding' in observed and request('smb2_coop_world')['steps']-observed['bomb_exploding']['world']['steps']>=12:
+                observed['bomb_result']=request('smb2_coop_world')
+                assert observed['bomb_result']['failures']==0,observed['bomb_result']
+                assert all(a['health']==31 for a in observed['bomb_result']['actors']),observed['bomb_result']
+                request('screenshot',layer='picture',path=str(out/'friendly-explosion.png'))
+                request('menu',**{'open':True})
+                request('write_ram',addr=0x6000+grass+16,val=0x1a)
+                for seat in range(1,5):request('smb2_coop_actor',player=seat,x=gx if seat==3 else gx+96,y=gy,state=0,invulnerability=0)
+                observed['spike_setup']=request('smb2_coop_world')
+                request('save_state',path=str(out/'native-spike-pending.cycstate'))
+                request('menu',**{'open':False})
+    if args.friendly_bomb and 'spike_setup' in observed:
+        spike=request('smb2_coop_world')
+        if spike['steps']>=observed['spike_setup']['steps']+3:
+            observed['spike_result']=spike
+            assert [a['health'] for a in spike['actors']]==[31,31,15,31],spike
+            assert spike['failures']==0,spike
+            break
+    if args.pool and not args.contacts and frame>=2200 and 'pool_before' not in observed:
         observed['pool_before']=request('smb2_coop_world')
         observed['objects_before']=request('smb2_coop_objects',room=shared)
         request('screenshot',layer='picture',path=str(out/'four-distant-views.png'))
-    if args.pool and frame>=2230 and 'pool_after' not in observed:
+    if args.pool and not args.contacts and frame>=2230 and 'pool_after' not in observed:
         observed['pool_after']=request('smb2_coop_world')
         observed['objects_after']=request('smb2_coop_objects',room=shared)
         for seat in (3,4):request('smb2_coop_actor',player=seat,x=128,y=160,invulnerability=255)
-    if args.pool and frame>=2320:
+    if args.pool and not args.contacts and frame>=2320:
         observed['overlap']=request('smb2_coop_objects',room=shared)
         request('save_state',path=str(out/'pool.cycstate'))
         break
@@ -799,7 +879,13 @@ if args.warp:
     assert advanced['lives']==observed['warp_setup']['lives'] and advanced['coins']==1,advanced
     assert [a['character'] for a in advanced['actors']]==[a['character'] for a in before],advanced
     print('PASS: native warp-jar handler advances all four to world 4 with team stock, coins and roster retained',flush=True)
-if args.pool:
+if args.contacts:print('PASS: one native enemy damages all four nearby players, with one AI update per simulation step',flush=True)
+if args.friendly_bomb:
+    assert 'bomb_result' in observed,'The native bomb did not complete its explosion fixture'
+    print('PASS: native bomb expires while held without friendly damage or invulnerability' if args.held_bomb else 'PASS: native player-thrown bomb explodes against all four without friendly damage or invulnerability',flush=True)
+    assert 'spike_result' in observed,'The original spike collision handler must run'
+    print('PASS: original spike terrain still damages only the exposed player',flush=True)
+if args.pool and not args.contacts:
     assert observed['during_p1_door']['actors'][1]['x']>observed['separated']['actors'][1]['x']
     nodes=observed['objects_before']['objects']
     assert len(nodes)>9,nodes

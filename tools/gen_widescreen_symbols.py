@@ -50,6 +50,7 @@ def main():
     wanted.add('ResetAreaAndProcessGameMode')
     wanted.add('DamagePlayer')
     wanted.add('DoorAnimation_Unlocked')
+    wanted.add('CheckObjectCollision_Loop')
     wanted.update(('GenerateSubspaceArea','CopyJarDataToMemory','CopyEnemyDataToMemory',
                    'ClearSubAreaTileLayout','UseSubareaScreenBoundaries','RestorePlayerPosition',
                    'HorizontalLevel_CheckSubArea'))
