@@ -114,6 +114,7 @@ static uint8_t object_operand[0x20000];
 static uint32_t composite[640*480], view[256*240];
 static uint8_t opaque[256*240];
 static uint64_t rendered_frame = UINT64_MAX;
+static unsigned rendered_views;
 
 static uint8_t prg(unsigned bank, unsigned address) {
     return assets[bank * 0x4000 + (address & 0x3fff)];
@@ -1440,16 +1441,25 @@ static void render_view(unsigned seat) {
 }
 const uint32_t *smb2_coop_play_present(int *width,int *height) {
     if(!enabled||!world.started||world.progressing||!ram()[SMB2_AreaInitialized]||!(ram()[SMB2_StackArea]&0x80))return NULL;
-    int w=640,h=world.count>2?480:240;
-    if(rendered_frame!=cyc_ring_frame) {
+    unsigned seats[4],count=world.count,mask=(1u<<world.count)-1u;
+    for(unsigned i=0;i<count;++i)seats[i]=i;
+#ifdef NESRECOMP_NET
+    if(nes_netplay_active()&&!nes_netplay_is_spectator()) {
+        int local=nes_netplay_local_slot();
+        if(local<0||local>=world.count)return NULL;
+        seats[0]=(unsigned)local;count=1;mask=1u<<local;
+    }
+#endif
+    int w=count==1?320:640,h=count>2?480:240;
+    if(rendered_frame!=cyc_ring_frame||rendered_views!=mask) {
         for(int i=0;i<w*h;++i)composite[i]=0xff000000;
-        Smb2CoopRect rect[4];smb2_coop_layout(world.count,w,h,rect);
-        for(unsigned p=0;p<world.count;++p) {
-            render_view(p);
+        Smb2CoopRect rect[4];smb2_coop_layout(count,w,h,rect);
+        for(unsigned p=0;p<count;++p) {
+            render_view(seats[p]);
             for(int y=0;y<rect[p].height;++y)for(int x=0;x<rect[p].width;++x)
                 composite[(rect[p].y+y)*w+rect[p].x+x]=view[(y*240/rect[p].height)*256+x*256/rect[p].width];
         }
-        rendered_frame=cyc_ring_frame;
+        rendered_frame=cyc_ring_frame;rendered_views=mask;
     }
     *width=w;*height=h;return composite;
 }

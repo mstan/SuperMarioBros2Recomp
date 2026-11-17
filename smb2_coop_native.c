@@ -9,11 +9,26 @@
 #include "mod_runtime.h"
 #include "mod_function_hooks.h"
 #include "mod_savestate.h"
+#ifdef NESRECOMP_NET
+#include "nes_netplay.h"
+#endif
 #include <stdio.h>
 #include <string.h>
 
 #define PREFIX "super-mario-bros-2.coop."
 static unsigned configured = 1;
+#ifdef NESRECOMP_NET
+static unsigned offline_configured;
+static int session_get(char *out,int cap) {return snprintf(out,(size_t)cap,"%u",configured);}
+static int session_apply(const char *value) {
+    if(!value||value[0]<'1'||value[0]>'4'||value[1])return 0;
+    if(!offline_configured)offline_configured=configured;
+    configured=(unsigned)(value[0]-'0');smb2_coop_init();return 1;
+}
+static void session_restore(void) {
+    if(offline_configured){configured=offline_configured;offline_configured=0;smb2_coop_init();}
+}
+#endif
 static struct {
     uint8_t version, enabled, in_select;
     Smb2CoopRoster roster;
@@ -40,6 +55,10 @@ void smb2_coop_init(void) {
     state.enabled = configured > 1;
     smb2_coop_roster_init(&state.roster, configured);
     smb2_coop_play_init(state.enabled);
+#ifdef NESRECOMP_NET
+    nes_netplay_require_player_count(state.enabled?(int)configured:0);
+    nes_netplay_require_capabilities(state.enabled);
+#endif
     nes_mod_lock_feature("super-mario-bros-2.coop", "coop");
     const char *hooks[] = {PREFIX "selection", PREFIX "selection-draw", PREFIX "selection-input", PREFIX "selection-end", PREFIX "new-campaign"};
     for (unsigned i = 0; i < sizeof hooks / sizeof hooks[0]; ++i)
@@ -159,6 +178,9 @@ static void activate(void) {
     if (players[0] >= '2' && players[0] <= '4' && !players[1]) configured = players[0] - '0';
 }
 NES_MOD_CONSTRUCTOR(register_coop) {
+#ifdef NESRECOMP_NET
+    nes_netplay_session_register("coop",session_get,session_apply,session_restore);
+#endif
     nes_mod_register_reset_callback(reset);
     nes_mod_register_activation_plugin("super-mario-bros-2.coop", activate);
     nes_mod_register_function_entry_plugin(PREFIX "selection", 0xe288, selection);
