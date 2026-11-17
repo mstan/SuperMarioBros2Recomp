@@ -1,4 +1,4 @@
-"""Original platforms, vine climbing and independent rocket travel.
+"""Original terrain, platforms, climbing and independent room travel.
 
 Uses finite guest-frame workloads, real SDL action rows and isolated profiles.
 Enemy stun and positions are forced; pickup, riding, jump, handoff, contact,
@@ -19,9 +19,11 @@ ap.add_argument('--rocket-cached',action='store_true',help='With --rocket: prese
 ap.add_argument('--falling-log',action='store_true',help='Use the authored5-1 log, two riders, underside contact and native cycle')
 ap.add_argument('--whale',action='store_true',help='Use the authored4-2 whale spout, native riding, side damage and cycle')
 ap.add_argument('--climb',action='store_true',help='Use authored1-1 vines for opposite controls and a native room round trip')
+ap.add_argument('--quicksand',action='store_true',help='Use authored 2-1 quicksand for independent entry heights, sinking and jumping')
+ap.add_argument('--dig',action='store_true',help='Use authored 2-1 sand for native digging, shared collision edits and cached revisits')
 args=ap.parse_args()
 if args.rocket_cached and not args.rocket:ap.error('--rocket-cached requires --rocket')
-if sum((args.rocket,args.falling_log,args.whale,args.climb))>1:ap.error('Select one platform mechanic per run')
+if sum((args.rocket,args.falling_log,args.whale,args.climb,args.quicksand,args.dig))>1:ap.error('Select one platform mechanic per run')
 exe=args.exe.resolve();out=args.out.resolve();out.mkdir(parents=True,exist_ok=False)
 shutil.copytree(exe.parent/'mods/packages',out/'mods/packages')
 (out/'config.ini').write_text('[Audio]\nEnabled=1\nVolume=0\n[Video]\nFullscreen=0\n')
@@ -281,6 +283,114 @@ def climb_case():
 
 if args.climb:
  climb_case();close();atexit.unregister(close);raise SystemExit(0)
+
+def quicksand_case():
+ advance(180);hold(1,'start',4);advance(120)
+ for addr,val in ((0x4e7,3),(0x531,3),(0x635,1)):cmd('write_ram',addr=addr,val=val)
+ for player in range(1,5):hold(player,'a',4);advance(80)
+ wait_for(lambda:world()['ready'],1800,'native stage2-1 entry')
+ cmd('menu',**{'open':True})
+ terrain=bytes.fromhex(cmd('smb2_coop_room',room=0,addr=0x6000,len=2400)['hex'])
+ i=next(i for i,t in enumerate(terrain) if t==0x8a)
+ x=i//240*256+i%16*16;y=i%240//16*16
+ assert all(terrain[i+16*n]==0x8a for n in range(5)),i
+ observed['authored']={'stage':3,'area':0,'offset':i,'x':x,'y':y,'tile':0x8a}
+ observed['forced']={'stage_positions_invulnerability_and_health':True,'quicksand_origin_depth_motion_death_or_jump_result':False}
+ for player in range(1,5):cmd('smb2_coop_actor',player=player,invulnerability=255,health=31)
+ cmd('smb2_coop_actor',player=2,x=x+32,y=y-32,state=0,invulnerability=255)
+ save('quicksand-alone-pending')
+ cmd('menu',**{'open':False});advance(240);cmd('menu',**{'open':True})
+ observed['alone']=world();a=observed['alone']['actors'][1]
+ assert a['state']==0 and not a['fallen'] and a['y']>y-24,observed['alone']
+ cmd('load_state',path=str(out/'quicksand-alone-pending.cycstate'))
+ cmd('smb2_coop_actor',player=3,x=x+80,y=y-16,state=0,invulnerability=255)
+ cmd('menu',**{'open':False});advance(4);cmd('menu',**{'open':True})
+ observed['overlap_before']=world();a=observed['overlap_before']['actors']
+ assert a[1]['quicksand'] and a[2]['quicksand'] and a[1]['sand_origin']==0 and a[2]['sand_origin']==16,observed['overlap_before']
+ save('quicksand-overlap-pending')
+ cmd('menu',**{'open':False});advance(240);cmd('menu',**{'open':True})
+ observed['overlap_after']=world();a=observed['overlap_after']['actors']
+ assert all(a[p]['state']==0 and not a[p]['fallen'] and a[p]['quicksand'] for p in (1,2)),observed['overlap_after']
+ assert abs(a[1]['y']-observed['alone']['actors'][1]['y'])<=2 and a[2]['y']-a[1]['y']==16,observed['overlap_after']
+ assert a[1]['sand_origin']==0 and a[2]['sand_origin']==16 and observed['overlap_after']['lives']==3,observed['overlap_after']
+ save('quicksand-sinking')
+ cmd('screenshot',layer='picture',path=str(out/'quicksand-sinking.png'))
+ # Current-build loading must retain both origins and depths exactly.
+ before={k:v for k,v in observed['overlap_after'].items() if k!='id'}
+ cmd('load_state',path=str(out/'quicksand-sinking.cycstate'))
+ assert {k:v for k,v in world().items() if k!='id'}==before
+ cmd('load_state',path=str(out/'quicksand-overlap-pending.cycstate'))
+ save('quicksand-jump-pending')
+ cmd('menu',**{'open':False});advance(4);hold(2,'a',8)
+ def escaped():
+  w=world();return w if w['actors'][1]['y']<y-34 and not w['actors'][1]['quicksand'] else None
+ jumped=wait_for(escaped,120,'native quicksand jump escape')
+ observed['jumped']=jumped;a=jumped['actors']
+ assert a[2]['quicksand'] and not a[2]['fallen'] and a[2]['y']>=observed['overlap_before']['actors'][2]['y'],jumped
+ assert not jumped['progressing'] and all(not a[p]['quicksand'] for p in (0,3)),jumped
+ hold(2,'a',1);cmd('menu',**{'open':True});cmd('load_state',path=str(out/'quicksand-sinking.cycstate'))
+ for player in (2,3):cmd('smb2_coop_actor',player=player,invulnerability=255,health=31)
+ save('quicksand-death-pending')
+ cmd('menu',**{'open':False});advance(240);cmd('menu',**{'open':True})
+ observed['native_death']=world();a=observed['native_death']['actors']
+ assert all(a[p]['state']==7 or a[p]['fallen'] for p in (1,2)),observed['native_death']
+ assert a[1]['health']==a[2]['health']==0,'The original KillPlayer handler clears health'
+ assert all(not a[p]['fallen'] and a[p]['state']==0 for p in (0,3)) and observed['native_death']['lives']==3,observed['native_death']
+ save('quicksand-native-death')
+ (out/'passed.json').write_text(json.dumps({'passed':True,'forced':observed['forced'],'binary_sha256':hashlib.sha256(exe.read_bytes()).hexdigest(),'scope':'actual authored slow quicksand, independent native entry-height/depth/sinking/death, exact current load and P2-only native jump escape'},indent=2))
+ print('PASS native quicksand origins, independent sinking/death, current load and individual jump escape',flush=True)
+
+if args.quicksand:
+ quicksand_case();close();atexit.unregister(close);raise SystemExit(0)
+
+def dig_case():
+ sand_state=int(re.search(r'^EnemyState_Sand\s*=\s*\$([0-9A-F]+)',(ROOT/'disasm/smb2/src/defs.asm').read_text(),re.M)[1],16)
+ advance(180);hold(1,'start',4);advance(120)
+ for addr,val in ((0x4e7,3),(0x531,3),(0x635,1)):cmd('write_ram',addr=addr,val=val)
+ for player in range(1,5):hold(player,'a',4);advance(80)
+ wait_for(lambda:world()['ready'],1800,'native stage2-1 entry')
+ for player in range(1,5):cmd('smb2_coop_actor',player=player,invulnerability=255,health=31)
+ cmd('menu',**{'open':True});cmd('smb2_coop_actor',player=2,area=1,x=120,y=80,invulnerability=255)
+ room=world()['actors'][1]['room'];assert not room_byte(room,SYMBOLS['IsHorizontalLevel'])
+ pages=room_byte(room,SYMBOLS['CurrentLevelPages'])+1
+ terrain=bytes.fromhex(cmd('smb2_coop_room',room=room,addr=0x6000,len=pages*240)['hex'])
+ i=next(i for i,t in enumerate(terrain) if t==0x93 and terrain[i+16]==0x93 and terrain[i+32]==0x93)
+ x=i%16*16;y=i//240*240+i%240//16*16
+ observed['authored']={'stage':3,'area':1,'room':room,'offset':i,'x':x,'y':y}
+ observed['forced']={'stage_room_positions_invulnerability_health':True,'digging_tiles_particles_collision_or_expiry':False}
+ cmd('smb2_coop_actor',player=2,x=x,y=y-32,state=0,invulnerability=255)
+ save('dig-first-pending');cmd('menu',**{'open':False});advance(8);hold(2,'b',8)
+ wait_for(lambda:room_byte(room,0x6000+i)!=0x93,120,'native first sand tile dig')
+ cmd('menu',**{'open':True});observed['first_dig']={'world':world(),'objects':objects(room),'tile':room_byte(room,0x6000+i)}
+ assert observed['first_dig']['tile']==0x40 and room_byte(room,0x6000+i+16)==0x93,observed['first_dig']
+ sand=[o for o in observed['first_dig']['objects'] if o['state']==sand_state];assert len(sand)==1,observed['first_dig']
+ save('dig-particle-pending');hold(2,'b',1);cmd('menu',**{'open':False})
+ wait_for(lambda:not any(o['state']==sand_state for o in objects(room)),100,'native sand particle expiry')
+ cmd('menu',**{'open':True})
+ cmd('smb2_coop_actor',player=2,x=x+48,y=y-32,state=0,invulnerability=255)
+ cmd('smb2_coop_actor',player=3,area=1,x=x,y=y-32,state=0,invulnerability=255)
+ save('dig-shared-collision-pending');cmd('menu',**{'open':False});advance(20);cmd('menu',**{'open':True})
+ observed['shared_hole']=world();a=observed['shared_hole']['actors']
+ assert a[2]['room']==room and a[2]['y']>=y-24 and a[1]['y']==y-32,observed['shared_hole']
+ save('dig-second-pending');cmd('menu',**{'open':False});advance(4);hold(3,'b',8)
+ wait_for(lambda:room_byte(room,0x6000+i+16)==0x40,120,'native second-player deeper sand dig')
+ hold(3,'b',1);advance(40);cmd('menu',**{'open':True})
+ assert room_byte(room,0x6000+i)==room_byte(room,0x6000+i+16)==0x40 and room_byte(room,0x6000+i+32)==0x93
+ assert not any(o['state']==sand_state for o in objects(room)),'Native particles must retire'
+ for player in (2,3):cmd('smb2_coop_actor',player=player,area=0,x=120,y=128,state=0,invulnerability=255)
+ observed['inactive']=world();assert all(a['room']!=room for a in observed['inactive']['actors'])
+ save('dig-inactive-room');cmd('load_state',path=str(out/'dig-inactive-room.cycstate'))
+ cmd('smb2_coop_actor',player=4,area=1,x=x,y=y-32,state=0,invulnerability=255)
+ save('dig-revisit-pending');cmd('menu',**{'open':False});advance(32);cmd('menu',**{'open':True})
+ observed['revisited']=world();a=observed['revisited']['actors']
+ assert a[3]['room']==room and a[3]['y']>=y-8 and room_byte(room,0x6000+i)==room_byte(room,0x6000+i+16)==0x40,observed['revisited']
+ assert not any(o['state']==sand_state for o in objects(room)) and not observed['revisited']['progressing']
+ cmd('screenshot',layer='picture',path=str(out/'dig-revisited.png'))
+ (out/'passed.json').write_text(json.dumps({'passed':True,'forced':observed['forced'],'binary_sha256':hashlib.sha256(exe.read_bytes()).hexdigest(),'scope':'original B sand digging/particle expiry, another player falls through the shared edit and digs deeper, inactive room save/load and third-player native collision revisit'},indent=2))
+ print('PASS native sand digging, shared terrain collision, particle expiry and inactive saved-room revisit',flush=True)
+
+if args.dig:
+ dig_case();close();atexit.unregister(close);raise SystemExit(0)
 
 # The first carpet is created by lifting this actual authored Pidgit.
 source=ROOT/'disasm/smb2/src/levels/1/1-2/1-2-area0-enemies.asm'

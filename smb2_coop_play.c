@@ -26,7 +26,7 @@
 #define PREFIX "super-mario-bros-2.coop."
 #define MAX_ROOMS 64
 #define OBJECTS 127 /* Object/player collision indices must stay below signed $80. */
-#define WORLD_VERSION 16
+#define WORLD_VERSION 17
 #define OBJECT_ENUM(n) O_##n,
 enum {SMB2_OBJECT_FIELDS(OBJECT_ENUM) OBJECT_FIELDS};
 #define OBJECT_ADDRESS(n) SMB2_##n,
@@ -43,6 +43,7 @@ static const uint16_t object_address[]={SMB2_OBJECT_FIELDS(OBJECT_ADDRESS)};
  X(ObjectCarriedOver) X(PlayerRidingCarpet) X(PlayerHealth) X(PlayerMaxHealth) \
  X(PlayerInRocket) X(JumpFloatTimer) X(CrouchJumpTimer) \
  X(PlayerXAcceleration) X(PlayerYAcceleration) X(QuicksandDepth) \
+ X(byte_RAM_4EB) /* Native quicksand entry-height bit, private to this player. */ \
  X(StarInvincibilityTimer) X(GroundSlipperiness) X(PlayerCurrentSize) \
  X(DoorAnimationTimer) X(CurrentLevelPage) X(CurrentLevelPageX) \
  X(TransitionType) X(DoAreaTransition) X(InJarType) X(InSubspaceOrJar) \
@@ -1610,7 +1611,7 @@ void smb2_coop_play_debug(int id) {
     for(unsigned p=0;p<world.count;++p) {
         const Actor *a=&world.actor[p];
         const Room *r=&world.room[a->room];
-        n+=(size_t)snprintf(fields+n,sizeof fields-n,"%s{\"seat\":%u,\"character\":%u,\"room\":%u,\"level\":%u,\"area\":%u,\"subarea\":%u,\"return_room\":%u,\"x\":%d,\"y\":%d,\"state\":%u,\"health\":%u,\"max_health\":%u,\"buttons\":%u,\"lock\":%u,\"collision\":%u,\"transition\":%u,\"page\":%u,\"holding\":%u,\"carried\":%u,\"rocket\":%u,\"door_timer\":%u,\"subspace_timer\":%u,\"transferring\":%s,\"fallen\":%s}",p?",":"",p+1,a->data[P_CurrentCharacter],a->room,r->level,r->area,r->subarea,a->return_room,actor_x(a),actor_y(a),a->data[P_PlayerState],a->data[P_PlayerHealth],a->data[P_PlayerMaxHealth],a->previous,a->data[P_PlayerLock],a->data[P_PlayerCollision],a->data[P_TransitionType],a->data[P_CurrentLevelPage],a->data[P_HoldingItem],a->data[P_ObjectBeingCarriedIndex],a->data[P_PlayerInRocket],a->data[P_DoorAnimationTimer],a->data[P_SubspaceTimer],a->transferring?"true":"false",a->fallen?"true":"false");
+        n+=(size_t)snprintf(fields+n,sizeof fields-n,"%s{\"seat\":%u,\"character\":%u,\"room\":%u,\"level\":%u,\"area\":%u,\"subarea\":%u,\"return_room\":%u,\"x\":%d,\"y\":%d,\"state\":%u,\"health\":%u,\"max_health\":%u,\"buttons\":%u,\"lock\":%u,\"collision\":%u,\"transition\":%u,\"page\":%u,\"holding\":%u,\"carried\":%u,\"rocket\":%u,\"quicksand\":%u,\"sand_origin\":%u,\"door_timer\":%u,\"subspace_timer\":%u,\"transferring\":%s,\"fallen\":%s}",p?",":"",p+1,a->data[P_CurrentCharacter],a->room,r->level,r->area,r->subarea,a->return_room,actor_x(a),actor_y(a),a->data[P_PlayerState],a->data[P_PlayerHealth],a->data[P_PlayerMaxHealth],a->previous,a->data[P_PlayerLock],a->data[P_PlayerCollision],a->data[P_TransitionType],a->data[P_CurrentLevelPage],a->data[P_HoldingItem],a->data[P_ObjectBeingCarriedIndex],a->data[P_PlayerInRocket],a->data[P_QuicksandDepth],a->data[P_byte_RAM_4EB],a->data[P_DoorAnimationTimer],a->data[P_SubspaceTimer],a->transferring?"true":"false",a->fallen?"true":"false");
     }
     n+=(size_t)snprintf(fields+n,sizeof fields-n,"],\"links\":[");
     for(unsigned p=0;p<world.count;++p) {
@@ -1857,6 +1858,7 @@ static int validate(const uint8_t *in,int length) {
            (!a->transferring||(a->transfer[O_EnemyState]>=1&&a->transfer[O_EnemyState]<=7&&
                                a->transfer[O_ObjectType]<=0x4a))&&c<4&&!(characters&(1u<<c))&&
            a->data[P_PlayerCurrentSize]<=1&&a->data[P_PlayerMaxHealth]<=2&&
+           !(a->data[P_byte_RAM_4EB]&~0x10)&&
            a->return_room<=v->rooms&&(!a->return_room||!v->room[a->return_room-1].subarea)&&
            (!v->room[a->room].subarea||a->return_room==v->room[a->room].parent)&&
            a->camera_x>=0&&a->camera_x<=2560&&a->camera_y>=0&&a->camera_y<=2559;

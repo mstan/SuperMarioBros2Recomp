@@ -1,7 +1,8 @@
-"""Native rewind and recorded replay across a prepared independent room passage.
+"""Native rewind and recorded replay across prepared cooperative gameplay.
 
 The checkpoint must be a current four-player Hawkmouth cached-passage fixture,
-or the authored rocket pickup fixture when --rocket is supplied.
+the authored rocket pickup fixture with --rocket, or a protected native
+quicksand death checkpoint with --quicksand.
 By default it uses only native controls after loading. --qa-adjustments also
 covers offline host edits. It verifies complete game mod records as well as
 the recorder's original hardware hashes.
@@ -16,8 +17,10 @@ ap=argparse.ArgumentParser(description=__doc__)
 for name in ('exe','rom','out','checkpoint'):ap.add_argument('--'+name,type=Path,required=True)
 ap.add_argument('--qa-adjustments',action='store_true',help='Record offline actor/object changes and a regular RAM poke before rewinding')
 ap.add_argument('--rocket',action='store_true',help='Rewind and replay native rocket pickup, travel and passenger release')
+ap.add_argument('--quicksand',action='store_true',help='Rewind and replay native sinking/death with independent entry heights')
 args=ap.parse_args();exe=args.exe.resolve();out=args.out.resolve();checkpoint=args.checkpoint.resolve()
 assert not (args.rocket and args.qa_adjustments),'Use the rocket case with native input only'
+assert not (args.quicksand and (args.rocket or args.qa_adjustments)),'Use one native history scenario'
 out.mkdir(exist_ok=False,parents=True);shutil.copytree(exe.parent/'mods/packages',out/'mods/packages')
 (out/'config.ini').write_text('[Audio]\nEnabled=1\nVolume=0\n[Video]\nFullscreen=0\n')
 with socket.socket() as reserve:reserve.bind(('127.0.0.1',0));port=reserve.getsockname()[1]
@@ -59,14 +62,18 @@ def until(predicate):
 
 cmd('menu',**{'open':True});cmd('load_state',path=str(checkpoint))
 base=state()['frame'];observed['loaded']=world()
-if args.rocket:
+if args.quicksand:
+ a=observed['loaded']['actors']
+ assert a[1]['level']==3 and a[1]['sand_origin']==0 and a[2]['sand_origin']==16 and a[1]['quicksand'] and a[2]['quicksand']
+elif args.rocket:
  assert observed['loaded']['actors'][1]['level']==10 and observed['loaded']['actors'][1]['area']==2
 else:
  assert observed['loaded']['actors'][2]['area']==4 and observed['loaded']['actors'][1]['area']==5
 
 def native_passage():
  cmd('menu',**{'open':False})
- if args.rocket:
+ if args.quicksand:advance(240)
+ elif args.rocket:
   advance(8);cmd('action',player=2,name='b',frames=8)
   limit=state()['frame']+1000
   def arrived():
@@ -77,7 +84,9 @@ def native_passage():
  else:advance(100)
 
 native_passage();observed['first_passage']=world()
-assert observed['first_passage']['actors'][1 if args.rocket else 2]['area']==(3 if args.rocket else 5)
+if args.quicksand:
+ assert all(a['state']==7 or a['fallen'] for a in observed['first_passage']['actors'][1:3]),observed['first_passage']
+else:assert observed['first_passage']['actors'][1 if args.rocket else 2]['area']==(3 if args.rocket else 5)
 if args.qa_adjustments:
  a=observed['first_passage']['actors'][1]
  cmd('smb2_coop_actor',player=2,x=a['x']+8,invulnerability=255);advance(44)
@@ -102,11 +111,16 @@ observed['rewind_selection']=state()
 assert base<=observed['rewind_selection']['rewind_frame']<=base+12
 cmd('key',name='Return',frames=1);until(lambda:state()['state_panel']=='closed')
 cmd('menu',**{'open':True})
-observed['rewound']=world();assert observed['rewound']['actors'][1 if args.rocket else 2]['area']==(2 if args.rocket else 4),observed['rewound']
+observed['rewound']=world()
+if args.quicksand:
+ a=observed['rewound']['actors'];assert a[1]['state']==a[2]['state']==0 and a[1]['sand_origin']==0 and a[2]['sand_origin']==16 and a[1]['quicksand'] and a[2]['quicksand'],observed['rewound']
+else:assert observed['rewound']['actors'][1 if args.rocket else 2]['area']==(2 if args.rocket else 4),observed['rewound']
 cmd('save_state',path=str(out/'rewound.cycstate'))
 native_passage();cmd('menu',**{'open':True})
 observed['resumed']=world();a=observed['resumed']['actors']
-if args.rocket:
+if args.quicksand:
+ assert all(a[p]['state']==7 or a[p]['fallen'] for p in (1,2)) and all(not a[p]['fallen'] for p in (0,3)) and observed['resumed']['lives']==3 and not observed['resumed']['progressing'],observed['resumed']
+elif args.rocket:
  assert a[1]['area']==3 and not a[1]['rocket'] and a[0]['area']==a[3]['area']==0 and not observed['resumed']['progressing'],observed['resumed']
 else:
  assert a[1]['area']==a[2]['area']==5 and a[1]['room']==a[2]['room'] and a[0]['area']==0 and a[3]['fallen'],observed['resumed']
@@ -148,5 +162,5 @@ for i,seg in enumerate(segments):
 assert checked>=2,checked
 observed['complete_replay_checkpoints']=checked
 (out/'observed.json').write_text(json.dumps(observed,indent=2))
-(out/'passed.json').write_text(json.dumps({'passed':True,'rocket':args.rocket,'qa_adjustments':args.qa_adjustments,'rewind_from':opened['frame'],'rewind_to':observed['rewind_selection']['rewind_frame'],'segments':len(segments),'replayed_frames':sum(s.completed for s in segments),'complete_world_checkpoints':checked},indent=2))
+(out/'passed.json').write_text(json.dumps({'passed':True,'rocket':args.rocket,'quicksand':args.quicksand,'qa_adjustments':args.qa_adjustments,'rewind_from':opened['frame'],'rewind_to':observed['rewind_selection']['rewind_frame'],'segments':len(segments),'replayed_frames':sum(s.completed for s in segments),'complete_world_checkpoints':checked},indent=2))
 print('PASS native rewind across independent passage and exact recorded hardware/full-world replay',flush=True)
