@@ -421,7 +421,10 @@ static void push_camera(const Actor *a) {
     poke(SMB2_ScreenBoundaryRightHi,(a->camera_x+255)>>8);
     poke(SMB2_ScreenYLo,a->camera_y); poke(SMB2_ScreenYHi,a->camera_y>>8);
     poke(SMB2_PlayerScreenX,actor_x(a)-a->camera_x);
-    int y = actor_y(a)-a->camera_y;
+    /* SetPlayerScreenPosition deliberately uses CLC/SBC, so screen Y is one
+     * less than the world/camera difference. Native downward vine transitions
+     * align world Y to odd pixels and test the even screen-Y exit exactly. */
+    int y = actor_y(a)-a->camera_y-1;
     poke(SMB2_PlayerScreenYLo,y); poke(SMB2_PlayerScreenYHi,y>>8);
 }
 static void capture(Room *r) {

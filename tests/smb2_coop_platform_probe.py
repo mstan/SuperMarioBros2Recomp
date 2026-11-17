@@ -1,4 +1,4 @@
-"""Original carpets, falling logs, whale spouts and independent rocket travel.
+"""Original platforms, vine climbing and independent rocket travel.
 
 Uses finite guest-frame workloads, real SDL action rows and isolated profiles.
 Enemy stun and positions are forced; pickup, riding, jump, handoff, contact,
@@ -18,9 +18,10 @@ ap.add_argument('--rocket',action='store_true',help='Use the authored4-2 rocket 
 ap.add_argument('--rocket-cached',action='store_true',help='With --rocket: preserve an existing actor in the occupied destination room')
 ap.add_argument('--falling-log',action='store_true',help='Use the authored5-1 log, two riders, underside contact and native cycle')
 ap.add_argument('--whale',action='store_true',help='Use the authored4-2 whale spout, native riding, side damage and cycle')
+ap.add_argument('--climb',action='store_true',help='Use authored1-1 vines for opposite controls and a native room round trip')
 args=ap.parse_args()
 if args.rocket_cached and not args.rocket:ap.error('--rocket-cached requires --rocket')
-if sum((args.rocket,args.falling_log,args.whale))>1:ap.error('Select one platform mechanic per run')
+if sum((args.rocket,args.falling_log,args.whale,args.climb))>1:ap.error('Select one platform mechanic per run')
 exe=args.exe.resolve();out=args.out.resolve();out.mkdir(parents=True,exist_ok=False)
 shutil.copytree(exe.parent/'mods/packages',out/'mods/packages')
 (out/'config.ini').write_text('[Audio]\nEnabled=1\nVolume=0\n[Video]\nFullscreen=0\n')
@@ -213,6 +214,74 @@ def platform_cycle_case():
 if args.falling_log or args.whale:
  platform_cycle_case();close();atexit.unregister(close);raise SystemExit(0)
 
+def climb_case():
+ advance(180);hold(1,'start',4);advance(120)
+ for player in range(1,5):hold(player,'a',4);advance(80)
+ wait_for(lambda:world()['ready'],1800,'native campaign entry')
+ for player in range(1,5):cmd('smb2_coop_actor',player=player,invulnerability=255)
+ cmd('smb2_coop_actor',player=2,area=1,x=120,y=80,invulnerability=255)
+ room=world()['actors'][1]['room'];assert not room_byte(room,SYMBOLS['IsHorizontalLevel'])
+ pages=room_byte(room,SYMBOLS['CurrentLevelPages'])+1
+ terrain=bytes.fromhex(cmd('smb2_coop_room',room=room,addr=0x6000,len=pages*240)['hex'])
+ runs=[]
+ for col in range(16):
+  run=[]
+  for row in range(pages*15):
+   if terrain[row*16+col] in (0xc2,0xc3,0xd4):run.append(row*16)
+   else:
+    if run:runs.append((col*16,run));run=[]
+  if run:runs.append((col*16,run))
+ x,ys=max(runs,key=lambda r:len(r[1]));exit_x=next(r[0] for r in runs if r[1][0]==0)
+ observed['authored']={'level':0,'area':1,'vine_x':x,'vine_y':ys,'top_vine_x':exit_x}
+ observed['forced']={'room_positions_and_invulnerability':True,'climbing_transition_state_or_result':False}
+ cmd('menu',**{'open':True})
+ for player,y in ((2,ys[0]+32),(3,ys[0]+96)):
+  kw={'area':1} if player==3 else {}
+  cmd('smb2_coop_actor',player=player,x=x,y=y,state=0,invulnerability=255,**kw)
+ observed['before']=world();save('climb-opposite-pending')
+ cmd('menu',**{'open':False});advance(4);hold(2,'up',40);hold(3,'down',40)
+ def moved_oppositely():
+  w=world();a=w['actors'];b=observed['before']['actors']
+  return w if a[1]['state']==a[2]['state']==1 and a[1]['y']<b[1]['y']-8 and a[2]['y']>b[2]['y']+16 else None
+ # Retain the actual successful observation. A later pause request can arrive
+ # after the downward climber has legitimately reached the vine's end.
+ observed['opposite']=wait_for(moved_oppositely,60,'opposite native climbing before reaching the vine end')
+ cmd('menu',**{'open':True});a=observed['opposite']['actors']
+ assert a[1]['state']==a[2]['state']==1 and a[1]['y']<observed['before']['actors'][1]['y']-8 and a[2]['y']>observed['before']['actors'][2]['y']+16,observed['opposite']
+ hold(2,'up',1);hold(3,'down',1)
+ cmd('smb2_coop_actor',player=3,area=2,x=120,y=176,state=0,invulnerability=255)
+ cmd('smb2_coop_actor',player=2,x=exit_x,y=16,state=0,invulnerability=255)
+ # Read the real decoded pointer. Neither the result area nor native state3
+ # is supplied by the test: original climbing and pointer handlers choose it.
+ destination=room_byte(room,SYMBOLS['AreaPointersByPage']+1)>>4
+ def checkpoint(name,button):
+  start=frame();save(name)
+  (out/(name+'.input')).write_text(f'{start} -\n{start+4} 2:{button}\n{start+404} 2:-\n')
+ checkpoint('climb-exit-pending','UP')
+ cmd('menu',**{'open':False});advance(4);hold(2,'up',400)
+ wait_for(lambda:world()['actors'][1]['state']==3,120,'native upward vine exit animation')
+ save('climb-travel-pending')
+ wait_for(lambda:world()['actors'][1]['area']==destination,400,'native upward vine area pointer')
+ wait_for(lambda:world()['actors'][1]['state']==1,240,'native upward vine entrance completion')
+ cmd('menu',**{'open':True});observed['arrived']=world();a=observed['arrived']['actors']
+ assert a[0]['area']==a[3]['area']==0 and a[2]['area']==2 and not observed['arrived']['progressing'],observed['arrived']
+ target=a[1]['room'];return_area=room_byte(target,SYMBOLS['AreaPointersByPage']+1)>>4
+ assert return_area==1,return_area
+ hold(2,'up',1);checkpoint('climb-return-pending','DOWN')
+ cmd('menu',**{'open':False});advance(4);hold(2,'down',400)
+ wait_for(lambda:world()['actors'][1]['state']==3,120,'native downward vine exit animation')
+ save('climb-return-travel-pending')
+ wait_for(lambda:world()['actors'][1]['area']==return_area,400,'native downward vine return pointer')
+ wait_for(lambda:world()['actors'][1]['state']==1,240,'native downward vine entrance completion')
+ cmd('menu',**{'open':True});observed['returned']=world();a=observed['returned']['actors']
+ assert a[1]['room']==room and a[0]['area']==a[3]['area']==0 and a[2]['area']==2 and not observed['returned']['progressing'],observed['returned']
+ cmd('screenshot',layer='picture',path=str(out/'climb-returned.png'))
+ (out/'passed.json').write_text(json.dumps({'passed':True,'forced':observed['forced'],'binary_sha256':hashlib.sha256(exe.read_bytes()).hexdigest(),'scope':'opposite native climbing, independent upward area exit, cached downward return and both original entrance animations'},indent=2))
+ print('PASS opposite native climbing, independent vine exit and cached return with original entrance handlers',flush=True)
+
+if args.climb:
+ climb_case();close();atexit.unregister(close);raise SystemExit(0)
+
 # The first carpet is created by lifting this actual authored Pidgit.
 source=ROOT/'disasm/smb2/src/levels/1/1-2/1-2-area0-enemies.asm'
 page=0
@@ -271,6 +340,7 @@ cmd('smb2_coop_actor',player=2,invulnerability=255)
 hold(2,'a',30)
 carpet=wait_for(lambda:next((o for o in objects(room) if o['type']==0x41 and o['state']==1 and not o['rider']),None),60,'native rider jump release')
 observed['rider_jumped']={'world':world(),'carpet':carpet};assert not carpet['rider'],observed['rider_jumped']
+hold(2,'a',1) # Release jump before the menu's all-seats release gate.
 cmd('menu',**{'open':True})
 carpet=next(o for o in objects(room) if o['type']==0x41 and o['state']==1)
 cmd('smb2_coop_actor',player=3,x=carpet['x']+8,y=carpet['y']-32,state=0,invulnerability=255)
