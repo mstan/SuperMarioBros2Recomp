@@ -9,6 +9,7 @@
 #include "cyc_ring.h"
 #include "cyc_render.h"
 #include "cyc_tcp.h"
+#include "cyc_replay.h"
 #include "logical_input.h"
 #include "mod_runtime.h"
 #include "mod_function_hooks.h"
@@ -1615,6 +1616,10 @@ void smb2_coop_play_cheat(int id,const char *line) {
         cyc_tcp_err(id,"invalid co-op actor or coordinates");return;
     }
     Actor *a=&world.actor[seat-1];
+    /* These offline host adjustments are outside the game's input stream.
+     * Carry the resulting complete world in the next diagnostic checkpoint. */
+    if(has_x||has_y||has_state||has_invuln||has_area||has_health)
+        cyc_replay_suspend("offline co-op actor adjustment");
     if(has_area) {
         unsigned level=world.room[a->room].level;
         unsigned index=prg(SMB2_LevelAreaStartIndexes_BANK,SMB2_LevelAreaStartIndexes+level)+(unsigned)area;
@@ -1684,6 +1689,8 @@ void smb2_coop_play_object_cheat(int id,const char *line) {
        (has_hp&&(hp<0||hp>255))||(has_state&&(state<0||state>7))||
        (has_carrier&&(carrier<1||carrier>world.count))||(has_stun&&(stun<0||stun>255))||
        (has_x&&(x<0||x>2815))||(has_y&&(y< -256||y>2559))) {cyc_tcp_err(id,"invalid native object adjustment");return;}
+    if(has_hp||has_state||has_carrier||has_stun||has_x||has_y||damage)
+        cyc_replay_suspend("offline co-op object adjustment");
     if(has_carrier) {
         Actor *a=&world.actor[carrier-1];
         if(a->fallen||a->room!=room||a->data[P_HoldingItem]||!room_object(&world.room[room],O_EnemyState,(unsigned)slot)) {
