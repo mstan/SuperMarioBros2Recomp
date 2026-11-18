@@ -48,6 +48,8 @@ def main():
     (out / 'config.ini').write_text('[Audio]\nEnabled=1\nVolume=0\n[Video]\nFullscreen=0\n')
     diagnostics = out / 'diagnostics'
     diagnostics.mkdir()
+    route = out / 'fresh.input'
+    route.write_text('0 -\n480 START\n482 -\n662 A\n664 -\n1564 RIGHT\n2088 UP\n2108 -\n')
     observed = {'package': package.name, 'sha256': hashlib.sha256(package.read_bytes()).hexdigest()}
     env = {k: v for k, v in os.environ.items() if not k.startswith(('NES_NET_', 'NES_RB_', 'RNET_SIM_', 'RNET_RB_'))}
     env.update(NESRECOMP_NO_LAUNCHER='1', SDL_VIDEODRIVER='dummy', SDL_AUDIODRIVER='dummy',
@@ -60,7 +62,9 @@ def main():
             reserve.bind(('127.0.0.1', 0))
             port = reserve.getsockname()[1]
         argv = command + [str(args.rom.resolve()), '--hidden', '--no-save', '--config', str(out / 'config.ini'),
-                          '--mods-root', str(out / 'mods'), '--tcp', str(port), '--exit-after', '2400']
+                          '--mods-root', str(out / 'mods'), '--tcp', str(port), '--exit-after', '4800']
+        if tag == 'fresh':
+            argv += ['--window-input', str(route)]
         with (out / (tag + '.log')).open('w') as log:
             process = subprocess.Popen(argv, cwd=out, env=env, stdout=log, stderr=subprocess.STDOUT,
                                        creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0)
@@ -106,6 +110,13 @@ def main():
         assert drawable[0] * 240 >= drawable[1] * 426, ('Fresh window must start wide', observed)
         assert observed['fresh_widescreen']['enabled'] == 1, observed
         assert not observed['fresh_party']['enabled'], observed
+        while cmd('state')['frame'] < 2300:
+            time.sleep(.001)
+        gameplay = cmd('smb2_ws_state')
+        observed['fresh_gameplay'] = gameplay
+        assert gameplay['initialized'] and gameplay['horizontal'] and gameplay['terrain_samples'] > 0, gameplay
+        assert gameplay['width'] >= 426 and not gameplay['terrain_errors'], gameplay
+        cmd('screenshot', layer='picture', path=str(out / 'fresh-gameplay.png'))
         # Exercise the same provider commit used by the visible Mods controls.
         cmd('mod_feature', package=REPLAY, feature='replay-capture', enabled=False)
         cmd('mod_feature', package=WIDE, feature='widescreen', enabled=False)
