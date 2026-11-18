@@ -10,14 +10,15 @@ import time
 
 
 class Game:
-    def __init__(self, args, mode):
+    def __init__(self, args, mode, players=3):
+        self.players = players
         self.out = args.out.resolve() / mode
         self.out.mkdir(parents=True, exist_ok=False)
         exe = args.exe.resolve()
         shutil.copytree(exe.parent / 'mods/packages', self.out / 'mods/packages')
         (self.out / 'mods/state.toml').write_text(
             'format_version = 1\n[[feature]]\npackage_id = "super-mario-bros-2.coop"\n'
-            'id = "coop"\nenabled = true\n[feature.values]\nplayers = "3"\n'
+            f'id = "coop"\nenabled = true\n[feature.values]\nplayers = "{players}"\n'
             + ('offline-view = "split"\n' if mode == 'split' else ''))
         config = self.out / 'config.ini'
         config.write_text('[Audio]\nEnabled=1\nVolume=0\n[Display]\nFullscreen=0\n')
@@ -94,7 +95,7 @@ class Game:
         self.advance(180)
         self.action(1, 'start')
         self.advance(120)
-        for seat in range(1, 4):
+        for seat in range(1, self.players+1):
             self.action(seat, 'a')
             self.advance(80)
         self.wait(lambda: self.world()['ready'], 1000)

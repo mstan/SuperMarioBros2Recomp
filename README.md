@@ -17,7 +17,9 @@ Players have independent controls and health. In split screen or online, take
 different doors, enter jars or Subspace independently, then meet again in the
 same shared world. Nearby players share enemies, carried items, pickups and
 terrain changes. Characters can stand on, lift, carry and throw teammates without
-friendly damage. Keys and carried objects keep one shared identity.
+friendly damage. Standing on a teammate prevents that teammate from jumping.
+The lower player can walk away while the upper player stays in place and falls
+when they lose support. Keys and carried objects keep one shared identity.
 
 Any player's stage completion or warp advances the whole team. A Subspace
 mushroom upgrades and heals everyone, including waiting players; ordinary hearts

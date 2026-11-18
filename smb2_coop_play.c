@@ -919,17 +919,11 @@ static void follow_shared_party(const uint8_t old_room[4]) {
     world.follow_seat=0;
 }
 
-static void support_players(const int *old_x,const int *old_y,const uint8_t *old_room) {
+static void support_players(const int *old_y,const uint8_t *old_room) {
     for(unsigned p=0;p<world.count;++p) {
-        Actor *a=&world.actor[p];unsigned support=a->standing_on;a->standing_on=0;
+        Actor *a=&world.actor[p];a->standing_on=0;
         if(a->fallen||a->held_by||a->room!=old_room[p]||a->data[P_PlayerState]!=0||(int8_t)a->data[P_PlayerYVelocity]<0)continue;
         int x=actor_x(a),y=actor_y(a);
-        if(support&&support<=world.count) {
-            const Actor *v=&world.actor[support-1];
-            if(!v->fallen&&!v->held_by&&v->room==a->room&&old_room[p]==a->room) {
-                x+=actor_x(v)-old_x[support-1];y+=actor_y(v)-old_y[support-1];
-            }
-        }
         int head=32767;unsigned best=0;
         for(unsigned q=0;q<world.count;++q)if(q!=p) {
             const Actor *v=&world.actor[q];
@@ -939,14 +933,24 @@ static void support_players(const int *old_x,const int *old_y,const uint8_t *old
             if(abs(x-actor_x(v))<13&&old_y[p]+32<=old_y[q]+offset+4&&y+32>=top&&top<head) {head=top;best=q+1;}
         }
         if(best) {
+            /* A teammate provides a landing surface only while the two bodies
+             * overlap. The player on top keeps their own horizontal motion. */
             y=head-32;a->standing_on=(uint8_t)best;a->data[P_PlayerInAir]=0;
             a->data[P_PlayerYVelocity]=a->data[P_PlayerYAcceleration]=0;a->data[P_PlayerCollision]|=4;
-            a->data[P_PlayerRidingTimer]=2;
-            a->data[P_PlayerXHi]=(uint8_t)(x>>8);a->data[P_PlayerXLo]=(uint8_t)x;
             a->data[P_PlayerYHi]=(uint8_t)(y>>8);a->data[P_PlayerYLo]=(uint8_t)y;
             camera(a,&world.room[a->room]);
         }
     }
+}
+static bool teammate_on_top(unsigned seat) {
+    const Actor *support=&world.actor[seat];
+    if(support->data[P_PlayerState]!=0)return false;
+    for(unsigned i=0;i<world.count;++i) {
+        const Actor *upper=&world.actor[i];
+        if(upper->standing_on==seat+1&&alive(upper)&&!upper->held_by&&upper->room==support->room&&
+           abs(actor_x(upper)-actor_x(support))<13)return true;
+    }
+    return false;
 }
 static void step_subarea(unsigned seat) {
     Actor *a=&world.actor[seat];if(!subarea_pending(a)||world.pending_mode)return;
@@ -1034,6 +1038,7 @@ static void step_actor(unsigned seat) {
     uint8_t sampled=nes_input_seat((int)seat+1),buttons=held?0:sampled;
     /* Held bodies still run their native shrink/grow handler, including its
      * keyframes and CHR changes. Their controls remain with the carrier. */
+    if(teammate_on_top(seat))buttons&=(uint8_t)~0x80;
     a->pressed=held?0:buttons & (uint8_t)~a->previous;
     poke(SMB2_Player1JoypadHeld,buttons);
     poke(SMB2_Player1JoypadPress,a->pressed);
@@ -1614,8 +1619,8 @@ static int frame(uint16_t address) {
     for(unsigned p=0;p<world.count;++p){old_x[p]=actor_x(&world.actor[p]);old_y[p]=actor_y(&world.actor[p]);old_room[p]=world.actor[p].room;}
     step_subarea(0);
     for(unsigned p=primary_ran?1:0;p<world.count;++p) step_actor(p);
-    support_players(old_x,old_y,old_room);
     limit_shared_movement(old_x,old_y,old_room);
+    support_players(old_y,old_room);
     for(unsigned i=0;i<world.rooms;++i)if(i!=room)controlled_world(i);
     unsigned owner=room_owner(room);
     bool replaced=true;
@@ -1778,10 +1783,10 @@ static unsigned sprite_row(unsigned pattern,unsigned attr,int row) {
 static bool body_bounds(const Room *room,const Actor *actor,int *top,int *bottom) {
     unsigned bank=character_bank(actor);
     *top=INT16_MAX;*bottom=INT16_MIN;
-    /* RenderPlayer places the body's four 8x16 tiles in the first OAM slots.
-     * Ducking and small poses can include fully transparent tiles or rows. */
-    for(unsigned i=0;i<4;++i) {
-        const uint8_t *sprite=actor->oam+4*i;
+    /* RenderPlayer writes the four 8x16 body tiles at OAM $20-$2f. Its eye
+     * overlay uses FindSpriteSlot and can occupy the early slots. */
+    for(unsigned offset=0x20;offset<0x30;offset+=4) {
+        const uint8_t *sprite=actor->oam+offset;
         if(sprite[0]>=0xef)continue;
         for(int row=0;row<16;++row) {
             unsigned address=sprite_row(sprite[1],sprite[2],row);
