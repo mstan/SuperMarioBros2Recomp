@@ -1,9 +1,9 @@
 format_version = 1
 id = "super-mario-bros-2.coop"
 version = "0.0.1"
-name = "Co-op Development Preview"
+name = "Four-player Co-op"
 author = "NESRecomp"
-description = "Two to four unique characters with independent local views and rooms, locally or online. Full campaign qualification is in progress."
+description = "Two to four unique characters with independent rooms and full 4:3 local views, locally or online."
 license = "PolyForm-Noncommercial-1.0.0"
 resolver = "declarative"
 save_compatibility = "custom"
@@ -14,8 +14,8 @@ rom_crc32 = "57ac67af"
 
 [[feature]]
 id = "coop"
-name = "Co-op Development Preview"
-description = "Select unique characters with each player's own controls, then explore with independent 4:3 views. Campaign integration is not complete."
+name = "Four-player Co-op"
+description = "Select unique characters with each player's own controls, then explore independently with shared enemies, items and team progress. Replay capture pauses online; session logs remain available."
 group = "Gameplay"
 default_enabled = false
 
