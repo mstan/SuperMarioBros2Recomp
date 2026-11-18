@@ -29,7 +29,9 @@ APP=SuperMarioBros2Recomp
 SLUG=super-mario-bros-2-recomp
 # Override the bundled Windows SDL config, as in SMB USA.
 SDL_CONFIG="$(pkg-config --variable=libdir sdl2)/cmake/SDL2"
-cmake -S "$REPO" -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+GENERATOR_ARGS=()
+if [ ! -f "$BUILD/CMakeCache.txt" ]; then GENERATOR_ARGS=(-G Ninja); fi
+cmake -S "$REPO" -B "$BUILD" "${GENERATOR_ARGS[@]}" -DCMAKE_BUILD_TYPE=Release \
     -DSDL2_DIR="$SDL_CONFIG" -DNESRECOMP_BACKEND=cycle -DNESRECOMP_ROM="$ROM" \
     -DSMB2_COOP_NET_TEST_BOOT=OFF -DNESRECOMP_STARTUP_DIAGNOSTICS=ON \
     -DNESRECOMP_GAME_VERSION="$VERSION" -DNESRECOMP_BUILD_REVISION="$(git -C "$REPO" rev-parse HEAD)"
