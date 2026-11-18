@@ -78,6 +78,8 @@ Replay Capture is a separate Mods feature, enabled by default. It records
 inputs and checkpoints locally in diagnostics so a problem can be reproduced.
 Its on/off choice is saved independently of co-op and widescreen. Session
 logs also appear in diagnostics. Recordings and logs stay on your computer.
+Replay capture pauses during online matches and resumes offline. Online
+session logs and determinism digests remain available.
 
 The cycle CPU is the default; the former backend remains a source-build option.
 Use F8/F9 for current-build state save/load. Save states are build-specific;

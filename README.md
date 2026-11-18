@@ -199,6 +199,8 @@ New packages contain one Windows ZIP with co-op, widescreen and the separate
 default-on **Replay Capture** mod. Single-player gameplay starts with adaptive
 **Fit window** widescreen. Co-op keeps each player's full 4:3 view. Saved Mods
 and input choices are preserved when updating; no settings or saves are shipped.
+Replay capture pauses during online matches and resumes offline; online
+session logs and determinism digests remain available.
 The co-op branch remains a development preview until campaign qualification is
 complete; the existing release link does not imply this branch has been released.
 
