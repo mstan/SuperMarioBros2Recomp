@@ -82,6 +82,6 @@ const CycHostExtras *cyc_host_extras(void) {
         {"--widescreen-camera",true,"center|room-edges"}
         ,{"--smb2-frame-stats",true,"FILE: terrain and isolated guest-call diagnostics"}
     };
-    static const CycHostExtras extras={.present=present,.power_on=power_on,.frame_begin=frame_begin,.frame_end=frame_end,.audio_rate=48000,.audio_mix=audio_mix,
+    static const CycHostExtras extras={.present=present,.power_on=power_on,.frame_begin=frame_begin,.frame_end=frame_end,.audio_rate=48000,.audio_mix=audio_mix,.initial_fit_width=426,
         .options=options,.option_count=sizeof options/sizeof options[0],.option=option,.tcp_setup=tcp_setup};return &extras;
 }
