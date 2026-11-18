@@ -183,6 +183,14 @@ also checks rewind and exact recorded hardware/world replay across star expiry;
 use a protected checkpoint with no more than 32 star-timer ticks remaining so
 the whole scenario fits within retained rewind history.
 
+`--authored-stage 0..19` derives real campaign areas from the original level
+tables; repeat `--authored-area` to target individual areas. All 114 authored
+areas pass native terrain checks across their pages, with landing or falling,
+independent horizontal input and jumping where the original geometry permits.
+Room headers are checked against the supplied ROM. Fully solid padding is
+identified explicitly. These checks use protected, positioned characters and
+do not substitute for the separate exit, boss, pickup and special-mechanic cases.
+
 ## Downloads
 
 Get Windows x64 ZIPs and the Linux x86_64 AppImage from

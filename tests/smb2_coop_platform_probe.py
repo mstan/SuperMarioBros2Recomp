@@ -9,7 +9,7 @@ import argparse,atexit,json,os,re,shutil,socket,struct,subprocess,time,hashlib
 from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[1]
-SYMBOLS={k:int(v,16) for k,v in re.findall(r'#define SMB2_(\w+) (0x[0-9A-F]+)',(ROOT/'smb2_symbols.h').read_text())}
+SYMBOLS={k:int(v,0) for k,v in re.findall(r'#define SMB2_(\w+) (0x[0-9A-F]+|[0-9]+)',(ROOT/'smb2_symbols.h').read_text())}
 ap=argparse.ArgumentParser(description=__doc__)
 ap.add_argument('--exe',type=Path,required=True)
 ap.add_argument('--rom',type=Path,required=True)
@@ -25,11 +25,14 @@ ap.add_argument('--dig',action='store_true',help='Use authored 2-1 sand for nati
 ap.add_argument('--pow',action='store_true',help='Use an authored 1-1 POW block for native pickup, throw, room quake and enemy defeat')
 ap.add_argument('--stopwatch',action='store_true',help='Pull the fifth original large vegetable and verify room-isolated native stopwatch freeze and expiry')
 ap.add_argument('--star',action='store_true',help='Collect the native fifth-cherry star as a nonanchor and verify independent contact effects and original expiry')
+ap.add_argument('--authored-stage',type=int,choices=range(20),help='Exercise native terrain/collision on every authored page of this campaign stage')
+ap.add_argument('--authored-area',type=int,choices=range(10),action='append',help='With --authored-stage: target authored areas (repeatable)')
 ap.add_argument('--ice',action='store_true',help='Use authored 4-1 ice for independent native acceleration and release friction')
 ap.add_argument('--conveyors',action='store_true',help='Use authored 7-2 conveyor belts for simultaneous opposite native floor motion')
 args=ap.parse_args()
 if args.rocket_cached and not args.rocket:ap.error('--rocket-cached requires --rocket')
-if sum((args.rocket,args.falling_log,args.whale,args.climb,args.quicksand,args.quicksand_fast,args.dig,args.ice,args.conveyors,args.pow,args.stopwatch,args.star))>1:ap.error('Select one platform mechanic per run')
+if args.authored_area is not None and args.authored_stage is None:ap.error('--authored-area requires --authored-stage')
+if sum((args.rocket,args.falling_log,args.whale,args.climb,args.quicksand,args.quicksand_fast,args.dig,args.ice,args.conveyors,args.pow,args.stopwatch,args.star,args.authored_stage is not None))>1:ap.error('Select one platform mechanic per run')
 exe=args.exe.resolve();out=args.out.resolve();out.mkdir(parents=True,exist_ok=False)
 shutil.copytree(exe.parent/'mods/packages',out/'mods/packages')
 (out/'config.ini').write_text('[Audio]\nEnabled=1\nVolume=0\n[Video]\nFullscreen=0\n')
@@ -79,6 +82,112 @@ def wait_for(predicate,frames,label):
   time.sleep(.001)
 def hold(player,name,frames=8):cmd('action',player=player,name=name,frames=frames)
 def room_byte(room,addr):return int(cmd('smb2_coop_room',room=room,addr=addr,len=1)['hex'],16)
+def authored_rooms_case():
+ stage=args.authored_stage
+ payload=args.rom.read_bytes()[16:]
+ def original(name,offset=0):return payload[SYMBOLS[name+'_BANK']*0x4000+((SYMBOLS[name]+offset)&0x3fff)]
+ advance(180);hold(1,'start',4);advance(120)
+ for addr,val in ((0x4e7,stage),(0x531,stage),(0x635,stage//3)):cmd('write_ram',addr=addr,val=val)
+ for player in range(1,5):hold(player,'a',4);advance(80)
+ wait_for(lambda:world()['ready'],1800,'native stage entry');cmd('menu',**{'open':True})
+ table=(ROOT/'disasm/smb2/src/levels/level-data-pointers.asm').read_text().split('LevelDataPointersHi:')[0]
+ level,group=re.findall(r'; Level (\d-\d)\s*\n(.*?)(?=\s*; Level|\Z)',table,re.S)[stage]
+ wn,sn=level.split('-');observed['stage']=stage;observed['areas']={}
+ solid_top=lambda t:t>=(0x12,0x60,0x91,0xca)[t>>6]
+ solid_body=lambda t:t>=(0x18,0x69,0x98,0xd5)[t>>6]
+ for area,label in enumerate(re.findall(r'\.db <(LevelData_\w+)',group)):
+  if label!=f'LevelData_{wn}_{sn}_Area{area}' or (args.authored_area is not None and area not in args.authored_area):continue
+  source=ROOT/'disasm/smb2/src/levels'/wn/level/f'{level}-area{area}.asm'
+  if 'levelHeader ' not in source.read_text():
+   observed['areas'][area]={'excluded':'no authored levelHeader'};continue
+  for player in range(1,5):cmd('smb2_coop_actor',player=player,invulnerability=255,health=31)
+  for player in (2,3):cmd('smb2_coop_actor',player=player,area=area,x=120,y=80,state=0,invulnerability=255)
+  room=world()['actors'][1]['room'];pages=room_byte(room,SYMBOLS['CurrentLevelPages'])+1
+  horizontal=room_byte(room,SYMBOLS['IsHorizontalLevel'])
+  index=original('LevelAreaStartIndexes',stage)+area
+  pointer=original('LevelDataPointersLo',index)|(original('LevelDataPointersHi',index)<<8)
+  at=SYMBOLS['LevelDataPointersLo_BANK']*0x4000+(pointer&0x3fff);header=payload[at:at+4]
+  assert pages==1+(header[2]>>4) and horizontal==header[0]>>7,('Native cached room must match its original header',stage,area,pages,horizontal,header.hex())
+  terrain=bytes.fromhex(cmd('smb2_coop_room',room=room,addr=0x6000,len=pages*240)['hex'])
+  detail={'room':room,'horizontal':horizontal,'pages':[]};observed['areas'][area]=detail
+  for page in range(pages):
+   def xy(i):return ((i//240*256 if horizontal else 0)+i%16*16,(0 if horizontal else i//240*240)+i%240//16*16)
+   def clear(i):return i>=0 and not solid_body(terrain[i])
+   if all(solid_body(t) for t in terrain[page*240:(page+1)*240]):
+    detail['pages'].append({'page':page,'state':'sealed solid padding','tiles':terrain[page*240:(page+1)*240].hex()});continue
+   # Activate this page before choosing collision-test positions. The native
+   # spawner avoids an enemy directly beside a character, so use two distinct
+   # vantage points before returning to the actual floor/shaft setup.
+   for px0,px1,py0,py1 in ((64,192,64,160),(32,224,32,192)):
+    for player,px,py in ((2,px0,py0),(3,px1,py1)):
+     cmd('smb2_coop_actor',player=player,x=(page*256 if horizontal else 0)+px,
+      y=(0 if horizontal else page*240)+py,state=0,invulnerability=255)
+    cmd('menu',**{'open':False});advance(4);cmd('menu',**{'open':True})
+   obstacles=[o for o in objects(room) if o['state']==1]
+   def clear_for_player(px,floor_y):
+    return not any(abs(o['x']-px)<64 and abs(o['y']-(floor_y-16))<64 for o in obstacles)
+   candidates=[]
+   for width in (8,6,4,2,1):
+    for i in range(page*240,(page+1)*240):
+     if i%16+width>16 or xy(i)[1]<32:continue
+     if horizontal and i%240<32:continue
+     if all(solid_top(terrain[j]) and terrain[j]!=0x1a and clear(j-16) and clear(j-32) for j in range(i,i+width)):
+      px,py=xy(i)
+      if clear_for_player(px+(16 if width>=4 else 0),py) and clear_for_player(px+max(0,width-2)*16,py):candidates.append((i,width))
+    if candidates:break
+   for player in range(1,5):cmd('smb2_coop_actor',player=player,invulnerability=255)
+   if not candidates:
+    if all(solid_body(t) for t in terrain[page*240:(page+1)*240]):
+     detail['pages'].append({'page':page,'state':'sealed solid padding','tiles':terrain[page*240:(page+1)*240].hex()});continue
+    # Empty shafts are traversable by falling, not by inventing a ground tile.
+    cells=[i for i in range(page*240,(page+1)*240-32) if (not horizontal or i%240<192) and all(clear(i+d) for d in (0,16,32)) and not solid_top(terrain[i+32]) and clear_for_player(xy(i)[0],xy(i)[1]+32)]
+    if not cells:
+     detail['pages'].append({'page':page,'state':'unverified traversable geometry','tiles':terrain[page*240:(page+1)*240].hex()});raise AssertionError((area,page,'No safe native setup; retain this page as unverified'))
+    i=cells[len(cells)//2];x,y=xy(i)
+    for player,dx in ((2,0),(3,0)):cmd('smb2_coop_actor',player=player,x=x+dx,y=y,state=0,invulnerability=255)
+    before=world();cmd('menu',**{'open':False});advance(8);cmd('menu',**{'open':True});after=world()
+    assert all(after['actors'][p]['y']>before['actors'][p]['y'] for p in (1,2)),(area,page,before,after)
+    detail['pages'].append({'page':page,'state':'native fall','before':before,'after':after})
+    continue
+   i,width=candidates[0];x,y=xy(i)
+   positions=(x+16 if width>=4 else x,x+max(0,width-2)*16)
+   for player,px in zip((2,3),positions):cmd('smb2_coop_actor',player=player,x=px,y=y-32,state=0,invulnerability=255)
+   observed['active_page']={'area':area,'page':page,'floor_offset':i,'width':width,'nearby_tiles':terrain[max(0,i-80):i+16].hex()}
+   save('page-setup')
+   cmd('menu',**{'open':False});advance(8);cmd('menu',**{'open':True});before=world()
+   record={'page':page,'state':'native landing','floor_offset':i,'width':width,'before':before};detail['pages'].append(record)
+   assert all(before['actors'][p]['collision']&4 and before['actors'][p]['y']==y-32 for p in (1,2)),(area,page,record)
+   if width>=6:
+    cmd('menu',**{'open':False});advance(4);hold(2,'right',24);hold(3,'left',24)
+    def moving_now():
+     w=world();return w if w['links'][1]['vx']>0 and w['links'][2]['vx']<0 else None
+    moved=wait_for(moving_now,40,'independent native horizontal controls');cmd('menu',**{'open':True})
+    record['moved']=moved
+    # Belts can cancel displacement while the original input still accelerates
+    # each character. Check their independent native signed velocities.
+    assert moved['links'][1]['vx']>0 and moved['links'][2]['vx']<0,(area,page,record)
+    hold(2,'right',1);hold(3,'left',1)
+   # Choose the already verified safe floor and let native gravity settle again.
+   for player,px in zip((2,3),positions):cmd('smb2_coop_actor',player=player,x=px,y=y-32,state=0,invulnerability=255)
+   cmd('menu',**{'open':False});advance(8);cmd('menu',**{'open':True})
+   if width>=6 and y>=64 and (not horizontal or i%240>=64) and all(clear(j-d*16) for j in range(i,i+width) for d in range(1,5)):
+    save('jump-pending');cmd('menu',**{'open':False});advance(4);hold(2,'a',24)
+    def jumped_now():
+     w=world();return w if w['actors'][1]['y']<y-36 else None
+    record['jumped']=wait_for(jumped_now,40,'native jump before landing again')
+    cmd('menu',**{'open':True});hold(2,'a',1)
+   assert not world()['progressing'] and world()['lives']==3,(area,page,world())
+   detail['objects']=objects(room)
+  save(f'area-{area}');cmd('screenshot',layer='picture',path=str(out/f'area-{area}.png'))
+  detail['state']='native page checks complete'
+  print('Authored area',stage,area,'pages',pages,flush=True)
+ assert observed['areas'],'The requested stage/area must name authored content, not a padded alias'
+ (out/'passed.json').write_text(json.dumps({'passed':True,'stage':stage,'binary_sha256':hashlib.sha256(exe.read_bytes()).hexdigest(),
+  'scope':'per-authored-page native landing/fall, independent movement and jumping where geometry allows; no exit, boss, pickup or unobserved encounter claim'},indent=2))
+
+if args.authored_stage is not None:
+ authored_rooms_case();close();atexit.unregister(close);raise SystemExit(0)
+
 def surface_case():
  ice=args.ice;stage=9 if ice else 19
  advance(180);hold(1,'start',4);advance(120)
