@@ -18,7 +18,9 @@ for name in ('exe','rom','out','checkpoint'):ap.add_argument('--'+name,type=Path
 ap.add_argument('--qa-adjustments',action='store_true',help='Record offline actor/object changes and a regular RAM poke before rewinding')
 ap.add_argument('--rocket',action='store_true',help='Rewind and replay native rocket pickup, travel and passenger release')
 ap.add_argument('--quicksand',action='store_true',help='Rewind and replay native sinking/death with independent entry heights')
+ap.add_argument('--quicksand-fast',action='store_true',help='Use an authored2-2 fast-quicksand entry checkpoint before native depth death')
 args=ap.parse_args();exe=args.exe.resolve();out=args.out.resolve();checkpoint=args.checkpoint.resolve()
+if args.quicksand_fast:args.quicksand=True
 assert not (args.rocket and args.qa_adjustments),'Use the rocket case with native input only'
 assert not (args.quicksand and (args.rocket or args.qa_adjustments)),'Use one native history scenario'
 out.mkdir(exist_ok=False,parents=True);shutil.copytree(exe.parent/'mods/packages',out/'mods/packages')
@@ -27,7 +29,7 @@ with socket.socket() as reserve:reserve.bind(('127.0.0.1',0));port=reserve.getso
 env={k:v for k,v in os.environ.items() if not k.startswith(('NES_NET_','NES_RB_','RNET_SIM_','RNET_RB_'))}
 env.update(NESRECOMP_NO_LAUNCHER='1',SDL_VIDEODRIVER='dummy',SDL_AUDIODRIVER='dummy',NESRECOMP_REPLAY_DIR=str(out/'diagnostics'),NESRECOMP_REPLAY_SEGMENT_FRAMES='40')
 log=(out/'run.log').open('w');no_window=getattr(subprocess,'CREATE_NO_WINDOW',0)
-p=subprocess.Popen([str(exe),str(args.rom.resolve()),'--coop-players','4','--tcp',str(port),'--hidden','--uncapped','--no-save','--config',str(out/'config.ini'),'--mods-root',str(out/'mods'),'--exit-after','24000'],cwd=out,env=env,stdout=log,stderr=subprocess.STDOUT,creationflags=no_window)
+p=subprocess.Popen([str(exe),str(args.rom.resolve()),'--coop-players','4','--tcp',str(port),'--hidden','--no-save','--config',str(out/'config.ini'),'--mods-root',str(out/'mods'),'--exit-after','24000'],cwd=out,env=env,stdout=log,stderr=subprocess.STDOUT,creationflags=no_window)
 print('test-owned history PID',p.pid,flush=True)
 while True:
  if p.poll() is not None:raise RuntimeError((out/'run.log').read_text())
@@ -64,7 +66,8 @@ cmd('menu',**{'open':True});cmd('load_state',path=str(checkpoint))
 base=state()['frame'];observed['loaded']=world()
 if args.quicksand:
  a=observed['loaded']['actors']
- assert a[1]['level']==3 and a[1]['sand_origin']==0 and a[2]['sand_origin']==16 and a[1]['quicksand'] and a[2]['quicksand']
+ origins=(16,0) if args.quicksand_fast else (0,16)
+ assert a[1]['level']==(4 if args.quicksand_fast else 3) and (a[1]['sand_origin'],a[2]['sand_origin'])==origins and a[1]['quicksand'] and a[2]['quicksand']
 elif args.rocket:
  assert observed['loaded']['actors'][1]['level']==10 and observed['loaded']['actors'][1]['area']==2
 else:
@@ -113,7 +116,7 @@ cmd('key',name='Return',frames=1);until(lambda:state()['state_panel']=='closed')
 cmd('menu',**{'open':True})
 observed['rewound']=world()
 if args.quicksand:
- a=observed['rewound']['actors'];assert a[1]['state']==a[2]['state']==0 and a[1]['sand_origin']==0 and a[2]['sand_origin']==16 and a[1]['quicksand'] and a[2]['quicksand'],observed['rewound']
+ a=observed['rewound']['actors'];assert a[1]['state']==a[2]['state']==0 and (a[1]['sand_origin'],a[2]['sand_origin'])==origins and a[1]['quicksand'] and a[2]['quicksand'],observed['rewound']
 else:assert observed['rewound']['actors'][1 if args.rocket else 2]['area']==(2 if args.rocket else 4),observed['rewound']
 cmd('save_state',path=str(out/'rewound.cycstate'))
 native_passage();cmd('menu',**{'open':True})

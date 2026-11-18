@@ -5,7 +5,7 @@ Enemy stun and positions are forced; pickup, riding, jump, handoff, contact,
 cycles and expiry must execute their original handlers. No desktop automation
 or elapsed kills.
 """
-import argparse,atexit,json,os,re,shutil,socket,subprocess,time,hashlib
+import argparse,atexit,json,os,re,shutil,socket,struct,subprocess,time,hashlib
 from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -20,10 +20,11 @@ ap.add_argument('--falling-log',action='store_true',help='Use the authored5-1 lo
 ap.add_argument('--whale',action='store_true',help='Use the authored4-2 whale spout, native riding, side damage and cycle')
 ap.add_argument('--climb',action='store_true',help='Use authored1-1 vines for opposite controls and a native room round trip')
 ap.add_argument('--quicksand',action='store_true',help='Use authored 2-1 quicksand for independent entry heights, sinking and jumping')
+ap.add_argument('--quicksand-fast',action='store_true',help='Use authored 2-2 fast quicksand for independent sinking, jumping and native depth deaths')
 ap.add_argument('--dig',action='store_true',help='Use authored 2-1 sand for native digging, shared collision edits and cached revisits')
 args=ap.parse_args()
 if args.rocket_cached and not args.rocket:ap.error('--rocket-cached requires --rocket')
-if sum((args.rocket,args.falling_log,args.whale,args.climb,args.quicksand,args.dig))>1:ap.error('Select one platform mechanic per run')
+if sum((args.rocket,args.falling_log,args.whale,args.climb,args.quicksand,args.quicksand_fast,args.dig))>1:ap.error('Select one platform mechanic per run')
 exe=args.exe.resolve();out=args.out.resolve();out.mkdir(parents=True,exist_ok=False)
 shutil.copytree(exe.parent/'mods/packages',out/'mods/packages')
 (out/'config.ini').write_text('[Audio]\nEnabled=1\nVolume=0\n[Video]\nFullscreen=0\n')
@@ -285,34 +286,44 @@ if args.climb:
  climb_case();close();atexit.unregister(close);raise SystemExit(0)
 
 def quicksand_case():
+ fast=args.quicksand_fast;stage=4 if fast else 3;area=1 if fast else 0;tile=0x8b if fast else 0x8a
+ interval=24 if fast else 240
  advance(180);hold(1,'start',4);advance(120)
- for addr,val in ((0x4e7,3),(0x531,3),(0x635,1)):cmd('write_ram',addr=addr,val=val)
+ for addr,val in ((0x4e7,stage),(0x531,stage),(0x635,1)):cmd('write_ram',addr=addr,val=val)
  for player in range(1,5):hold(player,'a',4);advance(80)
- wait_for(lambda:world()['ready'],1800,'native stage2-1 entry')
+ wait_for(lambda:world()['ready'],1800,'native desert stage entry')
  cmd('menu',**{'open':True})
- terrain=bytes.fromhex(cmd('smb2_coop_room',room=0,addr=0x6000,len=2400)['hex'])
- i=next(i for i,t in enumerate(terrain) if t==0x8a)
+ if fast:cmd('smb2_coop_actor',player=2,area=area,x=120,y=80,state=0,invulnerability=255)
+ room=world()['actors'][1]['room']
+ terrain=bytes.fromhex(cmd('smb2_coop_room',room=room,addr=0x6000,len=2400)['hex'])
+ i=next(i for i,t in enumerate(terrain) if t==tile)
  x=i//240*256+i%16*16;y=i%240//16*16
- assert all(terrain[i+16*n]==0x8a for n in range(5)),i
- observed['authored']={'stage':3,'area':0,'offset':i,'x':x,'y':y,'tile':0x8a}
+ assert all(terrain[i+16*n]==tile for n in range(5)),i
+ origins=((y-32)&16,(y-16)&16)
+ observed['authored']={'stage':stage,'area':area,'offset':i,'x':x,'y':y,'tile':tile,'origins':origins,'interval':interval}
  observed['forced']={'stage_positions_invulnerability_and_health':True,'quicksand_origin_depth_motion_death_or_jump_result':False}
  for player in range(1,5):cmd('smb2_coop_actor',player=player,invulnerability=255,health=31)
  cmd('smb2_coop_actor',player=2,x=x+32,y=y-32,state=0,invulnerability=255)
  save('quicksand-alone-pending')
- cmd('menu',**{'open':False});advance(240);cmd('menu',**{'open':True})
+ cmd('menu',**{'open':False});advance(interval);cmd('menu',**{'open':True})
  observed['alone']=world();a=observed['alone']['actors'][1]
  assert a['state']==0 and not a['fallen'] and a['y']>y-24,observed['alone']
  cmd('load_state',path=str(out/'quicksand-alone-pending.cycstate'))
- cmd('smb2_coop_actor',player=3,x=x+80,y=y-16,state=0,invulnerability=255)
+ cmd('smb2_coop_actor',player=3,x=x+80,y=y-16,state=0,invulnerability=255,**({'area':area} if fast else {}))
  cmd('menu',**{'open':False});advance(4);cmd('menu',**{'open':True})
  observed['overlap_before']=world();a=observed['overlap_before']['actors']
- assert a[1]['quicksand'] and a[2]['quicksand'] and a[1]['sand_origin']==0 and a[2]['sand_origin']==16,observed['overlap_before']
+ assert a[1]['quicksand'] and a[2]['quicksand'] and (a[1]['sand_origin'],a[2]['sand_origin'])==origins,observed['overlap_before']
  save('quicksand-overlap-pending')
- cmd('menu',**{'open':False});advance(240);cmd('menu',**{'open':True})
+ cmd('menu',**{'open':False});advance(interval);cmd('menu',**{'open':True})
  observed['overlap_after']=world();a=observed['overlap_after']['actors']
  assert all(a[p]['state']==0 and not a[p]['fallen'] and a[p]['quicksand'] for p in (1,2)),observed['overlap_after']
- assert abs(a[1]['y']-observed['alone']['actors'][1]['y'])<=2 and a[2]['y']-a[1]['y']==16,observed['overlap_after']
- assert a[1]['sand_origin']==0 and a[2]['sand_origin']==16 and observed['overlap_after']['lives']==3,observed['overlap_after']
+ # TCP observations can pause on different world steps. The original sink
+ # velocity is1/16px per step (slow) or8/16px (fast), so compare equal native
+ # time rather than a fixed pixel allowance that hides timing differences.
+ extra=observed['overlap_after']['steps']-observed['alone']['steps']
+ drift=a[1]['y']-observed['alone']['actors'][1]['y']
+ assert abs(drift*16-extra*(8 if fast else 1))<=16 and a[2]['y']-a[1]['y']==16,observed['overlap_after']
+ assert (a[1]['sand_origin'],a[2]['sand_origin'])==origins and observed['overlap_after']['lives']==3,observed['overlap_after']
  save('quicksand-sinking')
  cmd('screenshot',layer='picture',path=str(out/'quicksand-sinking.png'))
  # Current-build loading must retain both origins and depths exactly.
@@ -321,26 +332,45 @@ def quicksand_case():
  assert {k:v for k,v in world().items() if k!='id'}==before
  cmd('load_state',path=str(out/'quicksand-overlap-pending.cycstate'))
  save('quicksand-jump-pending')
- cmd('menu',**{'open':False});advance(4);hold(2,'a',8)
+ cmd('menu',**{'open':False});advance(4)
+ observed['jump_start']=world()
+ if fast:
+  # A reduced jump is brief. Use the existing frame-scripted continuation
+  # probe so host scheduling cannot skip its peak between TCP observations.
+  cmd('menu',**{'open':True})
+  checkpoint=out/'quicksand-jump-pending.cycstate'
+  first=struct.unpack_from('<I',checkpoint.read_bytes(),28)[0]
+  timeline=out/'fast-jump.input';timeline.write_text(f'0 -\n{first+5} 2:A\n{first+13} -\n')
+  with (out/'fast-jump.log').open('w') as f:
+   result=subprocess.run([os.sys.executable,str(ROOT/'tests/smb2_coop_probe.py'),'--exe',str(exe),
+    '--rom',str(args.rom.resolve()),'--out',str(out/'fast-jump'),'--continue-from',str(checkpoint),
+    '--continue-input',str(timeline),'--frames-after','9','--expect-level','4'],
+    cwd=ROOT,env=env,stdout=f,stderr=subprocess.STDOUT,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+  assert result.returncode==0,(out/'fast-jump.log').read_text()
+  cmd('load_state',path=str(out/'fast-jump/native.cycstate'))
+  jumped=world()
+  assert jumped['actors'][1]['y']<observed['jump_start']['actors'][1]['y'] and jumped['actors'][1]['buttons']&0x80 and jumped['links'][1]['vy']<0,jumped
+ else:hold(2,'a',8)
  def escaped():
-  w=world();return w if w['actors'][1]['y']<y-34 and not w['actors'][1]['quicksand'] else None
- jumped=wait_for(escaped,120,'native quicksand jump escape')
+  w=world()
+  return w if w['actors'][1]['y']<y-34 and not w['actors'][1]['quicksand'] else None
+ if not fast:jumped=wait_for(escaped,120,'native quicksand jump escape')
  observed['jumped']=jumped;a=jumped['actors']
  assert a[2]['quicksand'] and not a[2]['fallen'] and a[2]['y']>=observed['overlap_before']['actors'][2]['y'],jumped
  assert not jumped['progressing'] and all(not a[p]['quicksand'] for p in (0,3)),jumped
  hold(2,'a',1);cmd('menu',**{'open':True});cmd('load_state',path=str(out/'quicksand-sinking.cycstate'))
  for player in (2,3):cmd('smb2_coop_actor',player=player,invulnerability=255,health=31)
  save('quicksand-death-pending')
- cmd('menu',**{'open':False});advance(240);cmd('menu',**{'open':True})
+ cmd('menu',**{'open':False});advance(96 if fast else 240);cmd('menu',**{'open':True})
  observed['native_death']=world();a=observed['native_death']['actors']
  assert all(a[p]['state']==7 or a[p]['fallen'] for p in (1,2)),observed['native_death']
  assert a[1]['health']==a[2]['health']==0,'The original KillPlayer handler clears health'
  assert all(not a[p]['fallen'] and a[p]['state']==0 for p in (0,3)) and observed['native_death']['lives']==3,observed['native_death']
  save('quicksand-native-death')
- (out/'passed.json').write_text(json.dumps({'passed':True,'forced':observed['forced'],'binary_sha256':hashlib.sha256(exe.read_bytes()).hexdigest(),'scope':'actual authored slow quicksand, independent native entry-height/depth/sinking/death, exact current load and P2-only native jump escape'},indent=2))
- print('PASS native quicksand origins, independent sinking/death, current load and individual jump escape',flush=True)
+ (out/'passed.json').write_text(json.dumps({'passed':True,'fast':fast,'forced':observed['forced'],'binary_sha256':hashlib.sha256(exe.read_bytes()).hexdigest(),'scope':'actual authored quicksand, independent native entry-height/depth/sinking/death, exact current load and P2-only native '+('reduced jump' if fast else 'jump escape')},indent=2))
+ print('PASS native quicksand origins, independent sinking/death, current load and '+('reduced jump' if fast else 'jump escape'),flush=True)
 
-if args.quicksand:
+if args.quicksand or args.quicksand_fast:
  quicksand_case();close();atexit.unregister(close);raise SystemExit(0)
 
 def dig_case():
