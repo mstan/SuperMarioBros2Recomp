@@ -53,10 +53,16 @@ if (-not $Python) {
     $Python=if ($match.Success) { $match.Groups[1].Value.TrimEnd("`r") } else { (Get-Command python.exe -ErrorAction Stop).Source }
 }
 $vswhere=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
-$vs=(Invoke-HiddenBuild $vswhere @('-latest','-products','*','-requires','Microsoft.VisualStudio.Component.VC.Tools.x86.x64','-property','installationPath') | Out-String).Trim()
+$instance=[regex]::Match($cache,'(?m)^CMAKE_GENERATOR_INSTANCE:[^=]+=(.*)\r?$')
+$vs=if ($instance.Success -and (Test-Path -LiteralPath ($instance.Groups[1].Value.Trim()+ '/VC/Redist/MSVC'))) {
+    $instance.Groups[1].Value.Trim()
+} else {
+    (Invoke-HiddenBuild $vswhere @('-latest','-products','*','-requires','Microsoft.VisualStudio.Component.VC.Tools.x86.x64','-property','installationPath') | Out-String).Trim()
+}
 if (-not $vs) { throw 'Visual Studio C++ redistributable runtime is required.' }
-$crt=Get-ChildItem -LiteralPath "$vs/VC/Redist/MSVC" -Directory | Sort-Object Name -Descending |
-    ForEach-Object { Join-Path $_.FullName 'x64/Microsoft.VC143.CRT' } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+$crt=Get-ChildItem -LiteralPath "$vs/VC/Redist/MSVC" -Directory | Where-Object Name -Match '^\d+(\.\d+){1,3}$' | Sort-Object { [version]$_.Name } -Descending |
+    ForEach-Object { $x64=Join-Path $_.FullName 'x64'; if (Test-Path -LiteralPath $x64) { Get-ChildItem -LiteralPath $x64 -Directory -Filter 'Microsoft.VC*.CRT' } } |
+    Select-Object -ExpandProperty FullName -First 1
 if (-not $crt) { throw 'Missing x64 Visual C++ redistributable runtime.' }
 $bin=if (Test-Path -LiteralPath (Join-Path $build 'Release/SuperMarioBros2Recomp.exe')) { Join-Path $build 'Release' } else { $build }
 foreach ($dll in 'msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll') { Copy-Item -LiteralPath (Join-Path $crt $dll) -Destination $bin }
