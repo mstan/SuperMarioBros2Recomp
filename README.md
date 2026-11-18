@@ -37,8 +37,9 @@ independent room travel and a full 4:3 view per player. Two views sit side by
 side, three put one below the first two, and four use a 2×2 grid. A fallen
 player’s view follows the first living player in seat order and switches as
 players fall. Selection, bonus and ending screens use the game's original layout.
-Music follows the first local player's room, while other displayed rooms contribute
-their gameplay effects. Overlapping views do not duplicate the same effect.
+Shared camera mode plays the displayed room's music, including during the door
+delay. With independent views, music follows the first local player's room.
+Other displayed rooms contribute gameplay effects once, even if views overlap.
 
 For online play, set the party's total size and **Players on this PC when online**
 in Mods, then use Netplay to host or join. Machines can contribute multiple local

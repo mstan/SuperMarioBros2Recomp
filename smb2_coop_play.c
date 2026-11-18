@@ -1744,19 +1744,30 @@ void smb2_coop_play_audio_frame(void) {
     Smb2CoopAudioRoom rooms[4];unsigned count=0;
     if(enabled&&world.started&&!world.progressing&&!world.team_retry&&
        ram()[SMB2_AreaInitialized]&&(ram()[SMB2_StackArea]&0x80)) {
-        unsigned mask=(1u<<world.count)-1u;
+        unsigned indices[4];
+        if(shared_camera()) {
+            /* A doorway can move the entrant before the camera leaves. Keep
+             * the visible room's voice until the shared view moves with them. */
+            indices[count++]=shared_room();
+        } else {
+            unsigned mask=(1u<<world.count)-1u;
 #ifdef NESRECOMP_NET
-        if(nes_netplay_active()&&!nes_netplay_is_spectator())mask=nes_netplay_local_seat_mask();
+            if(nes_netplay_active()&&!nes_netplay_is_spectator())mask=nes_netplay_local_seat_mask();
 #endif
+            for(unsigned seat=0;seat<world.count;++seat)if(mask&(1u<<seat)) {
+                unsigned index=world.actor[seat].room;
+                unsigned existing=0;
+                while(existing<count&&indices[existing]!=index)++existing;
+                if(existing==count)indices[count++]=index;
+            }
+        }
         static const uint8_t music[]={1,4,8,0x40,0x20};
-        for(unsigned p=0;p<world.count;p++)if(mask&(1u<<p)) {
-            unsigned index=world.actor[p].room;const Room *r=&world.room[index];
-            uint16_t key=(uint16_t)((r->level<<8)|index);bool found=false;
-            for(unsigned i=0;i<count;i++)found|=rooms[i].key==key;
-            if(found)continue;
+        for(unsigned i=0;i<count;++i) {
+            unsigned index=indices[i];const Room *r=&world.room[index];
             unsigned cue=r->ram[SMB2_CompareMusicIndex];
-            rooms[count].key=key;rooms[count].music=r->subarea==2?0x20:r->subarea==1?4:music[cue<5?cue:0];
-            memcpy(rooms[count].queue,r->sound,6);++count;
+            rooms[i].key=(uint16_t)((r->level<<8)|index);
+            rooms[i].music=r->subarea==2?0x20:r->subarea==1?4:music[cue<5?cue:0];
+            memcpy(rooms[i].queue,r->sound,6);
         }
     }
     smb2_coop_audio_frame(rooms,count);
