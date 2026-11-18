@@ -8,8 +8,9 @@ REPO="$(cd "$(dirname "$0")/.." && pwd)"
 BUILD="$REPO/build/production-linux"
 OUT="$REPO/release"
 VERSION=""
-JOBS=8
+JOBS=2
 ROM=""
+RELEASE=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --rom) ROM="$2"; shift 2;;
@@ -17,10 +18,12 @@ while [ $# -gt 0 ]; do
         --build) BUILD="$2"; shift 2;;
         --out) OUT="$2"; shift 2;;
         --jobs) JOBS="$2"; shift 2;;
+        --release) RELEASE=1; shift;;
         *) echo "Unknown argument: $1" >&2; exit 2;;
     esac
 done
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Pass --version X.Y.Z' >&2; exit 2; }
+[[ "$JOBS" =~ ^[1-9][0-9]*$ ]] || { echo 'Pass a positive --jobs count' >&2; exit 2; }
 [ -f "$ROM" ] || { echo 'Pass --rom with your verified USA PRG0 ROM' >&2; exit 2; }
 APP=SuperMarioBros2Recomp
 SLUG=super-mario-bros-2-recomp
@@ -28,7 +31,8 @@ SLUG=super-mario-bros-2-recomp
 SDL_CONFIG="$(pkg-config --variable=libdir sdl2)/cmake/SDL2"
 cmake -S "$REPO" -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE=Release \
     -DSDL2_DIR="$SDL_CONFIG" -DNESRECOMP_BACKEND=cycle -DNESRECOMP_ROM="$ROM" \
-    -DSMB2_COOP_NET_TEST_BOOT=OFF
+    -DSMB2_COOP_NET_TEST_BOOT=OFF -DNESRECOMP_STARTUP_DIAGNOSTICS=ON \
+    -DNESRECOMP_GAME_VERSION="$VERSION" -DNESRECOMP_BUILD_REVISION="$(git -C "$REPO" rev-parse HEAD)"
 cmake --build "$BUILD" --target "$APP" -j"$JOBS"
 
 TOOLS="$BUILD/appimage-tools"
@@ -71,41 +75,22 @@ Terminal=false
 EOF
 "$TOOLS/linuxdeploy.AppImage" --appimage-extract-and-run --appdir "$APPDIR" \
     --executable "$BUILD/$APP" --desktop-file "$WORK/$SLUG.desktop" --icon-file "$WORK/$SLUG.png"
-python3 "$REPO/tools/package_release.py" --platform linux --build "$BUILD" --stage "$APPDIR/usr/bin"
+PACKAGE_ARGS=()
+if [ "$RELEASE" = 1 ]; then PACKAGE_ARGS+=(--version "$VERSION"); fi
+python3 "$REPO/tools/package_release.py" --platform linux --build "$BUILD" --stage "$APPDIR/usr/bin" "${PACKAGE_ARGS[@]}"
 # AppRun keeps Mods writable beside the AppImage and never copies owner state.
 rm -f "$APPDIR/AppRun"
-cat > "$APPDIR/AppRun" <<'SH'
-#!/bin/sh
-set -eu
-HERE="$(dirname "$(readlink -f "$0")")"
-export LD_LIBRARY_PATH="$HERE/usr/lib:${LD_LIBRARY_PATH:-}"
-export SDL_JOYSTICK_HIDAPI_STEAM=1
-export SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD=1
-SELF="${APPIMAGE:-$0}"
-ROMDIR="$(dirname "$(readlink -f "$SELF")")"
-cd "$ROMDIR"
-if [ -w "$ROMDIR" ]; then
-    mkdir -p "$ROMDIR/mods"
-    cp -a "$HERE/usr/bin/mods/." "$ROMDIR/mods/"
-    chmod -R u+rwX "$ROMDIR/mods"
-    # Seed only a missing ROM cache; retain the launcher rather than passing
-    # a positional ROM that would skip its Mods screen.
-    if [ ! -s "$ROMDIR/rom.cfg" ]; then
-        for rom in "$ROMDIR"/*.nes "$ROMDIR"/*.NES; do
-            [ -f "$rom" ] || continue
-            printf '%s\n' "$rom" > "$ROMDIR/rom.cfg"
-            break
-        done
-    fi
-fi
-exec "$HERE/usr/bin/SuperMarioBros2Recomp" --mods-root "$ROMDIR/mods" "$@"
-SH
+cp "$REPO/tools/AppRun" "$APPDIR/AppRun"
 chmod 0755 "$APPDIR/AppRun"
 if find "$APPDIR" -type f \( -iname '*.nes' -o -iname '*.sav' -o -iname '*.srm' \
     -o -name state.toml -o -name rom.cfg -o -name debug.ini \) | grep -q .; then
     echo 'Forbidden ROM or owner state in AppDir' >&2; exit 1
 fi
-IMAGE="$OUT/$APP-USA-NTSC-cycle-preview-linux-$VERSION-x86_64.AppImage"
+if [ "$RELEASE" = 1 ]; then
+    IMAGE="$OUT/$APP-$VERSION-linux-x86_64.AppImage"
+else
+    IMAGE="$OUT/$APP-USA-NTSC-cycle-preview-linux-$VERSION-x86_64.AppImage"
+fi
 [ ! -e "$IMAGE" ] || { echo "Refusing to overwrite $IMAGE" >&2; exit 1; }
 ARCH=x86_64 "$TOOLS/appimagetool.AppImage" --appimage-extract-and-run "$APPDIR" "$IMAGE"
 chmod 0755 "$IMAGE"

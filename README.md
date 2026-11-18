@@ -187,9 +187,12 @@ the whole scenario fits within retained rewind history.
 
 Get Windows x64 ZIPs and the Linux x86_64 AppImage from
 [Releases](https://github.com/mstan/SuperMarioBros2Recomp/releases/latest).
-The standard packages start with stock play; enable **Widescreen (Experimental)**
-in the shared launcher’s **Mods** screen. The separate widescreen Windows ZIP
-starts at 16:9 with viewport enemy loading and room-edge camera placement.
+New packages contain one Windows ZIP with co-op, widescreen and the separate
+default-on **Replay Capture** mod. Single-player gameplay starts with adaptive
+**Fit window** widescreen. Co-op keeps each player's full 4:3 view. Saved Mods
+and input choices are preserved when updating; no settings or saves are shipped.
+The co-op branch remains a development preview until campaign qualification is
+complete; the existing release link does not imply this branch has been released.
 
 The Linux build targets Ubuntu 24.04 or a compatible newer distribution. Mark
 the AppImage executable with `chmod +x`, then run it. Without FUSE, use
@@ -197,10 +200,11 @@ the AppImage executable with `chmod +x`, then run it. Without FUSE, use
 
 ## Experimental widescreen mod
 
-In **Mods**, enable **Super Mario Bros. 2 USA Widescreen (Experimental)**.
+In **Mods**, configure **Super Mario Bros. 2 USA Widescreen (Experimental)**.
 Choose Fit window, 16:9, 21:9 or 32:9, and place the health display at the screen
 edge or its native position. Enemy loading can follow the wide viewport or use
-the original screen range. The mod is disabled by default.
+the original screen range. Fresh packages enable adaptive **Fit window**;
+previously saved aspect and enable choices take precedence.
 
 The custom renderer reads the game's live decoded area, including terrain edits.
 The native view stays centered by default. The optional **Camera placement →
@@ -243,9 +247,14 @@ assembles and verifies its PRG/CHR payload against the ROM before refreshing
 Local unpublished cycle preview packages use `tools/make_release.ps1 -Rom
 "path/to/stock.nes"` on Windows (Python 3.11+), or
 `bash tools/build-linux.sh --rom "/path/to/stock.nes" --version 1.0.0` on Linux.
-The Windows script also supports `-SkipBuild` for a verified Release build.
-Packages stage the shared launcher and pristine Mods catalog and exclude ROMs,
-saves and local settings. Windows includes a separate authored widescreen preset.
+The Windows script also supports `-SkipBuild` for a verified Release build and
+`-Jobs 2` to bound compilation. Packages stage the shared launcher, co-op,
+widescreen and Replay Capture manifests; ROMs, generated guest code, saves,
+local settings and recordings are excluded. No `mods/state.toml` is shipped.
+The Linux wrapper refreshes packaged manifests while retaining saved choices.
+After campaign qualification and final catalog labeling, `-Version X.Y.Z` on
+Windows or `--release --version X.Y.Z` on Linux produces the final release name.
+These commands create local artifacts; they do not publish or deliver them.
 TCP diagnostics start only when requested with `--tcp`. Linux prerequisites are
 CMake, Ninja, GCC/G++, Python 3.11+, `libsdl2-dev`, `libgl1-mesa-dev`, `curl`,
 `file` and `patchelf`. Use a fresh output directory for each packaging run.
