@@ -22,11 +22,13 @@ are assigned consecutively in peer order. One local player receives a full
 window view; two receive side-by-side 4:3 views; three receive two above and
 one centered below. Selection, bonus and ending screens remain shared.
 
-Windows and Linux loopback sessions cover saved mixed seating, native roster
-selection, forced rollback, matching tick digests and clean shutdown. The SDL
-host action route has also been exercised separately from the wire input
-fixture. Physical controller ownership, internet sessions and the
-whole campaign remain to be qualified before a multiplayer release.
+Windows and Linux sessions through a private current lobby server cover four
+separate peers and two local players on each of two peers over ICE. Checks
+include native selection, personal views, forced rollback, matching settled
+digests, rematches and an exact offline restart in the same process. SDL virtual
+controller checks also cover saved device ownership for each local seat. These
+checks use loopback game links and do not establish WAN or NAT coverage. Full
+campaign qualification and release packaging remain in progress.
 
 Music follows the first local player's room, including their last room while
 fallen. Other displayed rooms contribute their original gameplay sound effects;

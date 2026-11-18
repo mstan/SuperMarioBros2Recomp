@@ -462,7 +462,12 @@ static int render(uint32_t *out,int width,int height,int x0,const uint32_t *nati
     s_wide_frames++;return 1;
 }
 static void apply(void) {
-    if(!s_ready)return;
+    /* The lobby seals the viewport before power-on. Publish the selected
+     * geometry now; renderer and guest hooks still wait for initialization. */
+    if(!s_ready) {
+        nes_video_set_aspect_mode(s_enabled?s_aspect:NES_ASPECT_STOCK);
+        return;
+    }
     if(s_enabled && !ppu_renderer_set_custom_render(render,NULL))s_enabled=0;
     if(!s_enabled)ppu_renderer_set_custom_render(NULL,NULL);
     nes_video_set_aspect_mode(s_enabled?s_aspect:NES_ASPECT_STOCK);
@@ -489,6 +494,11 @@ void game_widescreen_configure(const char *aspect,const char *hud,const char *en
 }
 void game_widescreen_init(void) {
     memset(&s,0,sizeof s);
+    /* These counters are serialized with the presentation state. A fresh
+     * machine must not inherit the previous match's last presented tick. */
+    s_wide_frames=s_fallback_frames=s_spawns=s_latches=0;
+    s_camera=s_camera_y=s_seam_samples=s_seam_errors=0;
+    s_view_left=s_native_x0=s_hud_x=0;
     s_ready=1;apply();
 }
 void game_widescreen_post_nmi(void) {
