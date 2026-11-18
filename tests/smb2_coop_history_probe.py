@@ -33,7 +33,7 @@ with socket.socket() as reserve:reserve.bind(('127.0.0.1',0));port=reserve.getso
 env={k:v for k,v in os.environ.items() if not k.startswith(('NES_NET_','NES_RB_','RNET_SIM_','RNET_RB_'))}
 env.update(NESRECOMP_NO_LAUNCHER='1',SDL_VIDEODRIVER='dummy',SDL_AUDIODRIVER='dummy',NESRECOMP_REPLAY_DIR=str(out/'diagnostics'),NESRECOMP_REPLAY_SEGMENT_FRAMES='40')
 log=(out/'run.log').open('w');no_window=getattr(subprocess,'CREATE_NO_WINDOW',0)
-p=subprocess.Popen([str(exe),str(args.rom.resolve()),'--coop-players','4','--tcp',str(port),'--hidden','--no-save','--config',str(out/'config.ini'),'--mods-root',str(out/'mods'),'--exit-after','24000'],cwd=out,env=env,stdout=log,stderr=subprocess.STDOUT,creationflags=no_window)
+p=subprocess.Popen([str(exe),str(args.rom.resolve()),'--coop-players','4','--coop-view','split','--tcp',str(port),'--hidden','--no-save','--config',str(out/'config.ini'),'--mods-root',str(out/'mods'),'--exit-after','24000'],cwd=out,env=env,stdout=log,stderr=subprocess.STDOUT,creationflags=no_window)
 print('test-owned history PID',p.pid,flush=True)
 while True:
  if p.poll() is not None:raise RuntimeError((out/'run.log').read_text())
@@ -147,7 +147,7 @@ close();atexit.unregister(close)
 # Replay the actual recorded segments, including the load and rewind splits.
 tool=root/'nesrecomp/tools/cyc/replay_diagnostic.py'
 with (out/'replay.log').open('w') as f:
- result=subprocess.run([os.sys.executable,str(tool),str(out/'diagnostics'),'--exe',str(exe),'--rom',str(args.rom.resolve()),'--work-dir',str(out/'playback')],cwd=root,stdout=f,stderr=subprocess.STDOUT,env=env,creationflags=no_window)
+ result=subprocess.run([os.sys.executable,str(tool),str(out/'diagnostics'),'--exe',str(exe),'--rom',str(args.rom.resolve()),'--host-arg=--coop-view','--host-arg=split','--work-dir',str(out/'playback')],cwd=root,stdout=f,stderr=subprocess.STDOUT,env=env,creationflags=no_window)
 assert result.returncode==0,(out/'replay.log').read_text()
 spec=importlib.util.spec_from_file_location('diagnostic_replay',tool);rd=importlib.util.module_from_spec(spec);spec.loader.exec_module(rd)
 segments=[rd.Segment(x) for x in rd.find_segments(out/'diagnostics')]
@@ -156,7 +156,7 @@ if args.qa_adjustments:
  assert sum(x.header['WHY']=='recording resumed' for x in segments)>=2
  assert any(x.pokes for x in segments),'Regular RAM pokes must retain their replay events'
 work=out/'playback'
-host_args=argparse.Namespace(exe=exe,rom=args.rom.resolve(),host_arg=[])
+host_args=argparse.Namespace(exe=exe,rom=args.rom.resolve(),host_arg=['--coop-view','split'])
 checked=0
 for i,seg in enumerate(segments):
  # A rollover continues the same simulation. Explicit host adjustments start

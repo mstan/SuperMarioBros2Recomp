@@ -31,6 +31,7 @@ static bool option(void *ctx,const char *key,const char *value) {
     if(!strcmp(key,"--coop-players")) {
         return value && value[0]>='1' && value[0]<='4' && !value[1] && smb2_coop_configure((unsigned)(value[0]-'0'));
     }
+    if(!strcmp(key,"--coop-view"))return smb2_coop_play_view_arg(value);
     if(!strcmp(key,"--smb2-frame-stats")) {
         stats_file=fopen(value,"w");if(!stats_file)return false;
         fputs("frame,width,horizontal,subarea,terrain_samples,terrain_errors,residents,extra_spawns,resident_updates,mod_calls,mod_failures,latches\n",stats_file);
@@ -52,6 +53,7 @@ void debug_server_send_fmt(const char *format,...) {
 static void tcp_state(int id,const char *line) {(void)line;smb2_cycle_sync();int w,h;cyc_render_present(&w,&h);game_widescreen_debug("smb2_ws_state",id);}
 static void tcp_coop(int id,const char *line) {(void)line;smb2_coop_debug(id);}
 static void tcp_world(int id,const char *line) {(void)line;smb2_coop_play_debug(id);}
+static void tcp_view(int id,const char *line) {(void)line;smb2_coop_play_view_debug(id);}
 static void tcp_audio(int id,const char *line) {(void)line;smb2_coop_audio_debug(id);}
 static void tcp_actor(int id,const char *line) {smb2_coop_play_cheat(id,line);}
 static void tcp_room(int id,const char *line) {smb2_coop_play_room_debug(id,line);}
@@ -63,6 +65,7 @@ static void tcp_setup(void *ctx) {
     cyc_tcp_register("smb2_ws_state","widescreen terrain, viewport and resident diagnostics",tcp_state);
     cyc_tcp_register("smb2_coop_state","co-op roster and selection state",tcp_coop);
     cyc_tcp_register("smb2_coop_world","co-op actors, team resources and campaign handoff",tcp_world);
+    cyc_tcp_register("smb2_coop_view","co-op camera positions, targets and party travel",tcp_view);
     cyc_tcp_register("smb2_coop_audio","local room music and deduplicated native effect voices",tcp_audio);
     cyc_tcp_register("smb2_coop_actor","offline QA actor: player, x, y, state, invulnerability, area (secondary seats)",tcp_actor);
     cyc_tcp_register("smb2_coop_room","read cached room memory: room, addr, len",tcp_room);
@@ -72,7 +75,8 @@ static void tcp_setup(void *ctx) {
 }
 const CycHostExtras *cyc_host_extras(void) {
     static const CycHostOption options[]={
-        {"--coop-players",true,"1|2|3|4: co-op development roster"},
+        {"--coop-players",true,"1|2|3|4: co-op roster"},
+        {"--coop-view",true,"shared|split: offline co-op camera"},
 #ifdef NESRECOMP_NET
         {"--coop-local-players",true,"1|2|3: local players on this online machine"},
 #endif

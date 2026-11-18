@@ -13,7 +13,7 @@ portrait. Left/right skips claimed characters and A confirms. Everyone spawns
 together after the last confirmation. Mario, Luigi, Toad and Princess retain
 their original movement, jumping, floating and lifting abilities.
 
-Players have independent controls, health, cameras and room membership. Take
+Players have independent controls and health. In split screen or online, take
 different doors, enter jars or Subspace independently, then meet again in the
 same shared world. Nearby players share enemies, carried items, pickups and
 terrain changes. Characters can stand on, lift, carry and throw teammates without
@@ -26,10 +26,16 @@ A fallen player waits for the next stage. If everyone falls, the team spends
 one shared life and retries with the same characters. The stage finisher controls
 the original Bonus Chance screen. Bosses, Wart and the original ending remain.
 
-Every local player receives a full 4:3 view. Two views sit side by side; three
-use two above and one centered below with side bars; four use a 2x2 grid.
-Selection, bonus and ending screens remain shared original screens. Music
-follows the first local player's room, while other displayed rooms contribute
+Offline play defaults to **Shared camera (Fit to screen)** under **Offline view**.
+The camera follows the group and stops scrolling when players reach opposite
+edges. After one player enters a new room, the camera stays with the rest of
+the party for about 2.5 seconds so they can finish what they are doing before
+following. Choose **Split screen** for
+independent room travel and a full 4:3 view per player. Two views sit side by
+side, three put one below the first two, and four use a 2×2 grid. A fallen
+player’s view follows the first living player in seat order and switches as
+players fall. Selection, bonus and ending screens use the game's original layout.
+Music follows the first local player's room, while other displayed rooms contribute
 their gameplay effects. Overlapping views do not duplicate the same effect.
 
 For online play, set the party's total size and **Players on this PC when online**
@@ -147,7 +153,8 @@ Get Windows x64 ZIPs and the Linux x86_64 AppImage from
 [Releases](https://github.com/mstan/SuperMarioBros2Recomp/releases/latest).
 New packages contain one Windows ZIP with co-op, widescreen and the separate
 default-on **Replay Capture** mod. Single-player gameplay starts with adaptive
-**Fit window** widescreen. Co-op keeps each player's full 4:3 view. Saved Mods
+**Fit window** widescreen. Co-op adjusts the shared offline camera to the window
+and uses full 4:3 views in split screen. Saved Mods
 and input choices are preserved when updating; no settings or saves are shipped.
 Replay capture pauses during online matches and resumes offline; online
 session logs and determinism digests remain available.

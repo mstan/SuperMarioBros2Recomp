@@ -31,6 +31,7 @@ def main():
     ap.add_argument('--continue-from',type=Path,help='Compare native/interpreter continuation of a current-build co-op world checkpoint')
     ap.add_argument('--continue-input',type=Path,help='Recorded absolute-frame inputs to execute after restoring the checkpoint')
     ap.add_argument('--widescreen',choices=('fit','16:9','21:9','32:9'),help='Match the checkpoint presentation setting')
+    ap.add_argument('--coop-view', choices=('shared','split'), help='Match the checkpoint co-op camera')
     ap.add_argument('--expect-finisher',type=int,choices=(1,2,3,4),help='Require this bonus owner after checkpoint continuation')
     ap.add_argument('--expect-level',type=int,help='Require this running level after checkpoint continuation')
     ap.add_argument('--frames-after',type=int,default=180,help='Finite checkpoint continuation workload')
@@ -50,6 +51,7 @@ def main():
     def run(name, extra, success=True):
         if '--mods-root' not in extra:extra=['--mods-root',baseline_mods,*extra]
         if args.widescreen:extra=['--widescreen',args.widescreen,*extra]
+        if args.coop_view:extra=['--coop-view',args.coop_view,*extra]
         with (out/f'{name}.log').open('w') as log:
             result = subprocess.run([str(exe), str(rom), '--no-save', '--config',str(config), *map(str, extra)],
                                     cwd=out, stdout=log, stderr=subprocess.STDOUT,

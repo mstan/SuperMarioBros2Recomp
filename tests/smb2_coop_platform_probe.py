@@ -40,7 +40,7 @@ with socket.socket() as reserve:reserve.bind(('127.0.0.1',0));port=reserve.getso
 env={k:v for k,v in os.environ.items() if not k.startswith(('NES_NET_','NES_RB_','RNET_SIM_','RNET_RB_'))}
 env.update(NESRECOMP_NO_LAUNCHER='1',SDL_VIDEODRIVER='dummy',SDL_AUDIODRIVER='dummy',NESRECOMP_REPLAY_DIR=str(out/'diagnostics'))
 log=(out/'run.log').open('w')
-p=subprocess.Popen([str(exe),str(args.rom.resolve()),'--coop-players','4','--hidden','--no-save','--config',str(out/'config.ini'),
+p=subprocess.Popen([str(exe),str(args.rom.resolve()),'--coop-players','4','--coop-view','split','--hidden','--no-save','--config',str(out/'config.ini'),
  '--mods-root',str(out/'mods'),'--tcp',str(port),'--exit-after','24000'],cwd=out,env=env,stdout=log,stderr=subprocess.STDOUT,
  creationflags=subprocess.CREATE_NO_WINDOW if os.name=='nt' else 0)
 print('test-owned campaign PID',p.pid,flush=True)
@@ -241,7 +241,7 @@ def surface_case():
    name=f'ice-release-{frames}'
    with (out/(name+'.log')).open('w') as f:
     result=subprocess.run([os.sys.executable,str(ROOT/'tests/smb2_coop_probe.py'),'--exe',str(exe),
-     '--rom',str(args.rom.resolve()),'--out',str(out/name),'--continue-from',str(out/'surface-moved.cycstate'),
+     '--rom',str(args.rom.resolve()),'--out',str(out/name),'--coop-view','split','--continue-from',str(out/'surface-moved.cycstate'),
      '--frames-after',str(frames)]+(['--audio'] if frames==128 else []),cwd=ROOT,env=env,stdout=f,stderr=subprocess.STDOUT,
      creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
    assert result.returncode==0,(out/(name+'.log')).read_text()
@@ -358,7 +358,7 @@ def stopwatch_case():
  assert not observed['expired']['world']['progressing'] and observed['expired']['world']['lives']==before['lives'],observed['expired']
  with (out/'continuation.log').open('w') as f:
   result=subprocess.run([os.sys.executable,str(ROOT/'tests/smb2_coop_probe.py'),'--exe',str(exe),'--rom',str(args.rom.resolve()),
-   '--out',str(out/'continuation'),'--continue-from',str(out/'stopwatch-frozen.cycstate'),'--frames-after','120','--audio'],
+   '--out',str(out/'continuation'),'--coop-view','split','--continue-from',str(out/'stopwatch-frozen.cycstate'),'--frames-after','120','--audio'],
    cwd=ROOT,env=env,stdout=f,stderr=subprocess.STDOUT,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
  assert result.returncode==0,(out/'continuation.log').read_text()
  cmd('screenshot',layer='picture',path=str(out/'stopwatch.png'))
@@ -439,7 +439,7 @@ def star_case():
  assert observed['expired']['lives']==before['lives'] and not observed['expired']['progressing'],observed['expired']
  with (out/'continuation.log').open('w') as f:
   result=subprocess.run([os.sys.executable,str(ROOT/'tests/smb2_coop_probe.py'),'--exe',str(exe),'--rom',str(args.rom.resolve()),
-   '--out',str(out/'continuation'),'--continue-from',str(out/'star-effect.cycstate'),'--frames-after','120','--audio'],
+   '--out',str(out/'continuation'),'--coop-view','split','--continue-from',str(out/'star-effect.cycstate'),'--frames-after','120','--audio'],
    cwd=ROOT,env=env,stdout=f,stderr=subprocess.STDOUT,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
  assert result.returncode==0,(out/'continuation.log').read_text()
  (out/'passed.json').write_text(json.dumps({'passed':True,'forced':observed['forced'],'binary_sha256':hashlib.sha256(exe.read_bytes()).hexdigest(),
@@ -718,7 +718,7 @@ def quicksand_case():
   timeline=out/'fast-jump.input';timeline.write_text(f'0 -\n{first+5} 2:A\n{first+13} -\n')
   with (out/'fast-jump.log').open('w') as f:
    result=subprocess.run([os.sys.executable,str(ROOT/'tests/smb2_coop_probe.py'),'--exe',str(exe),
-    '--rom',str(args.rom.resolve()),'--out',str(out/'fast-jump'),'--continue-from',str(checkpoint),
+    '--rom',str(args.rom.resolve()),'--out',str(out/'fast-jump'),'--coop-view','split','--continue-from',str(checkpoint),
     '--continue-input',str(timeline),'--frames-after','9','--expect-level','4'],
     cwd=ROOT,env=env,stdout=f,stderr=subprocess.STDOUT,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
   assert result.returncode==0,(out/'fast-jump.log').read_text()

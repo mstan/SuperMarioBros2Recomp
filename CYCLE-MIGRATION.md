@@ -26,7 +26,8 @@ pause cards and static screens retain a centered native fallback. As before,
 additional resident capacity covers basic walkers only; other enemy families
 retain their original limits. See WIDESCREEN.md for the existing experiment's
 scope. These original single-player widescreen checks are separate from the
-co-op campaign checks documented in README.md. Co-op uses full 4:3 player views.
+co-op campaign checks documented in README.md. The offline shared co-op camera
+fits the window, and independent co-op views keep their full 4:3 layout.
 
 Cycle F8/F9 save/load includes owned sprite packets, resident state and validated
 presentation options. Incompatible configurations are refused before restoring

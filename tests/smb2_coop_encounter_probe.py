@@ -23,7 +23,7 @@ with socket.socket() as reserve:
 env = {k: v for k, v in os.environ.items() if not k.startswith(('NES_NET_', 'NES_RB_', 'RNET_SIM_', 'RNET_RB_'))}
 env.update(NESRECOMP_NO_LAUNCHER='1', SDL_VIDEODRIVER='dummy', SDL_AUDIODRIVER='dummy', NESRECOMP_REPLAY_DIR=str(out/'diagnostics'))
 log = (out/'run.log').open('w')
-p = subprocess.Popen([str(exe), str(args.rom.resolve()), '--coop-players', '4', '--hidden', '--no-save', '--config', str(out/'config.ini'),
+p = subprocess.Popen([str(exe), str(args.rom.resolve()), '--coop-players', '4', '--coop-view', 'split', '--hidden', '--no-save', '--config', str(out/'config.ini'),
     '--mods-root', str(out/'mods'), '--tcp', str(port), '--exit-after', '24000'], cwd=out, env=env, stdout=log,
     stderr=subprocess.STDOUT, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
 print('test-owned encounter PID', p.pid, flush=True)
@@ -79,7 +79,7 @@ def start(stage):
 def continuation(checkpoint):
     with (out/'continuation.log').open('w') as f:
         result = subprocess.run([os.sys.executable, str(ROOT/'tests/smb2_coop_probe.py'), '--exe', str(exe), '--rom', str(args.rom.resolve()),
-            '--out', str(out/'continuation'), '--continue-from', str(out/(checkpoint+'.cycstate')), '--frames-after', '120', '--audio'],
+            '--out', str(out/'continuation'), '--coop-view', 'split', '--continue-from', str(out/(checkpoint+'.cycstate')), '--frames-after', '120', '--audio'],
             cwd=ROOT, env=env, stdout=f, stderr=subprocess.STDOUT, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     assert result.returncode == 0, (out/'continuation.log').read_text()
 def finished(scope):

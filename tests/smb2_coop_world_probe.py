@@ -141,7 +141,7 @@ with socket.socket() as reserve:
     reserve.bind(('127.0.0.1',0))
     port=reserve.getsockname()[1]
 log=(out/'run.log').open('w')
-p=subprocess.Popen([str(exe),str(rom),'--coop-players','4','--hidden','--no-save','--mods-root',str(mods),
+p=subprocess.Popen([str(exe),str(rom),'--coop-players','4','--coop-view','split','--hidden','--no-save','--mods-root',str(mods),
     '--config',str(out/'config.ini'),'--window-input',str(timeline),'--exit-after','2200' if args.audio else '14000' if args.finale else '1800' if args.four_rooms else '5000' if args.subspace_retry else '3100' if args.friendly_bomb else '2100' if args.teammate_door else '1900' if args.teammates else '2400' if args.jar else '2800' if args.subspace else '4100' if args.game_over=='new' else '3300' if args.game_over else str(3600+progress_delay) if args.progress else '3000' if args.warp else '2800' if args.transfer else '2600' if args.pool else '2400' if deaths_mode or args.doors else '2200' if pickup_mode else '1900' if rooms_mode else '1500',
     '--tcp',str(port)]+([] if args.paced else ['--uncapped'])+(['--interp-only'] if args.interp_only else [])+
     (['--widescreen',args.widescreen] if args.widescreen else []),cwd=out,stdout=log,stderr=subprocess.STDOUT,

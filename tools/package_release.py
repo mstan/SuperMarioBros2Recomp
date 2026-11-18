@@ -58,14 +58,16 @@ For online play, also choose the number of players on this PC. Assign each
 local player's keyboard or controller in Input settings, then use Netplay
 to host or join. Each player selects an available character with their own
 left/right and A. Shared selection and original game menus remain intact.
-Local gameplay uses a full 4:3 view per player: two side by side, three
-with one centered below the first two, or four in a grid. Online peers
-show their local players' views; players can explore different rooms.
+Offline play defaults to Shared camera (Fit to screen). Teammates follow
+through doors after a short delay. Choose Split screen under Offline view
+for separate room travel and a full 4:3 picture for each player. Online
+players always have independent views. Fallen players' views follow the
+first living player in seat order.
 
 Widescreen (Experimental) starts enabled with adaptive Fit window for
 single-player gameplay. Fixed 16:9, 21:9 and 32:9, health placement,
-enemy loading and camera placement are available in Mods. Co-op keeps
-each player's full 4:3 view. Previously saved choices take precedence.
+enemy loading and camera placement are available in Mods. Previously
+saved choices take precedence.
 No settings, ROM cache or save files are included in the package.
 
 Subspace, jars and pause cards keep their original centered width.
