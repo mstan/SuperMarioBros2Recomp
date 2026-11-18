@@ -5,7 +5,7 @@ game. Supply your own USA PRG0 ROM (payload CRC32 `57AC67AF`). No ROM is include
 
 ## Four-player co-op
 
-Enable **Four-player Co-op** in the launcher's Mods page and choose **Party size**.
+Enable **Co-Op** in the launcher's Mods page and choose **Party size**.
 Assign each player's keyboard or controller in Input settings before starting.
 Each player selects a unique character on the original character-selection screen:
 P1 chooses first, then the next player's cursor appears on the first available
