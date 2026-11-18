@@ -160,6 +160,16 @@ with its usual executable, ROM and output arguments to compare subsequent
 native/interpreter hardware hashes, complete world snapshots and rendered art.
 Pass the checkpoint's matching `--widescreen` setting when applicable.
 
+`tests/smb2_coop_platform_probe.py` checks authored terrain and moving platforms
+with the same executable, ROM and disposable output arguments. `--ice` exercises
+two characters accelerating in opposite directions on World 4-1 ice, then their
+original release friction while another room remains occupied. Fixed-frame
+native/interpreter continuations compare world state, hardware, pictures and
+audio. `--conveyors` checks simultaneous opposite World 7-2 belts, with exactly
+one pixel of floor motion per world step and unaffected teammates in another
+room. Both cases pass on Windows and Linux. Stage access, positions, health and
+damage protection are forced; terrain, movement and friction results are not.
+
 ## Downloads
 
 Get Windows x64 ZIPs and the Linux x86_64 AppImage from

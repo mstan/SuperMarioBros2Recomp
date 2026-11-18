@@ -22,9 +22,11 @@ ap.add_argument('--climb',action='store_true',help='Use authored1-1 vines for op
 ap.add_argument('--quicksand',action='store_true',help='Use authored 2-1 quicksand for independent entry heights, sinking and jumping')
 ap.add_argument('--quicksand-fast',action='store_true',help='Use authored 2-2 fast quicksand for independent sinking, jumping and native depth deaths')
 ap.add_argument('--dig',action='store_true',help='Use authored 2-1 sand for native digging, shared collision edits and cached revisits')
+ap.add_argument('--ice',action='store_true',help='Use authored 4-1 ice for independent native acceleration and release friction')
+ap.add_argument('--conveyors',action='store_true',help='Use authored 7-2 conveyor belts for simultaneous opposite native floor motion')
 args=ap.parse_args()
 if args.rocket_cached and not args.rocket:ap.error('--rocket-cached requires --rocket')
-if sum((args.rocket,args.falling_log,args.whale,args.climb,args.quicksand,args.quicksand_fast,args.dig))>1:ap.error('Select one platform mechanic per run')
+if sum((args.rocket,args.falling_log,args.whale,args.climb,args.quicksand,args.quicksand_fast,args.dig,args.ice,args.conveyors))>1:ap.error('Select one platform mechanic per run')
 exe=args.exe.resolve();out=args.out.resolve();out.mkdir(parents=True,exist_ok=False)
 shutil.copytree(exe.parent/'mods/packages',out/'mods/packages')
 (out/'config.ini').write_text('[Audio]\nEnabled=1\nVolume=0\n[Video]\nFullscreen=0\n')
@@ -74,6 +76,81 @@ def wait_for(predicate,frames,label):
   time.sleep(.001)
 def hold(player,name,frames=8):cmd('action',player=player,name=name,frames=frames)
 def room_byte(room,addr):return int(cmd('smb2_coop_room',room=room,addr=addr,len=1)['hex'],16)
+def surface_case():
+ ice=args.ice;stage=9 if ice else 19
+ advance(180);hold(1,'start',4);advance(120)
+ for addr,val in ((0x4e7,stage),(0x531,stage),(0x635,stage//3)):cmd('write_ram',addr=addr,val=val)
+ for player in range(1,5):hold(player,'a',4);advance(80)
+ wait_for(lambda:world()['ready'],1800,'native surface stage entry')
+ cmd('menu',**{'open':True})
+ for player in range(1,5):cmd('smb2_coop_actor',player=player,invulnerability=255,health=31)
+ table=(ROOT/'disasm/smb2/src/levels/level-data-pointers.asm').read_text().split('LevelDataPointersHi:')[0]
+ level,group=re.findall(r'; Level (\d-\d)\s*\n(.*?)(?=\s*; Level|\Z)',table,re.S)[stage]
+ world_name,stage_name=level.split('-');found={};tiles=(0x16,) if ice else (0x67,0x68)
+ for area,label in enumerate(re.findall(r'\.db <(LevelData_\w+)',group)):
+  if label!=f'LevelData_{world_name}_{stage_name}_Area{area}':continue
+  cmd('smb2_coop_actor',player=2,area=area,x=120,y=80,state=0,invulnerability=255)
+  room=world()['actors'][1]['room'];pages=room_byte(room,SYMBOLS['CurrentLevelPages'])+1
+  horizontal=room_byte(room,SYMBOLS['IsHorizontalLevel'])
+  terrain=bytes.fromhex(cmd('smb2_coop_room',room=room,addr=0x6000,len=pages*240)['hex'])
+  for tile in tiles:
+   if tile in found:continue
+   for i,value in enumerate(terrain):
+    if i%16>10 or value!=tile or terrain[i:i+6]!=bytes([tile])*6:continue
+    x=(i//240*256 if horizontal else 0)+i%16*16
+    y=(0 if horizontal else i//240*240)+i%240//16*16
+    if y<48:continue
+    found[tile]=dict(stage=stage,area=area,room=room,tile=tile,offset=i,x=x,y=y)
+    break
+  if len(found)==len(tiles):break
+ observed['authored']=found;assert len(found)==len(tiles),found
+ observed['forced']={'stage_rooms_positions_health_and_invulnerability':True,'terrain_motion_velocity_or_friction_result':False}
+ for player,tile in zip((2,3),((0x16,0x16) if ice else tiles)):
+  q=found[tile]
+  cmd('smb2_coop_actor',player=player,area=q['area'],x=q['x']+32+(32 if player==3 and ice else 0),y=q['y']-32,state=0,invulnerability=255,health=31)
+ if ice:cmd('smb2_coop_actor',player=4,area=1,x=120,y=96,state=0,invulnerability=255)
+ cmd('menu',**{'open':False});advance(8);cmd('menu',**{'open':True})
+ before=world();observed['settled']=before;save('surface-settled')
+ assert all(before['actors'][p]['collision']&4 for p in (1,2)),before
+ cmd('menu',**{'open':False})
+ if ice:hold(2,'right',32);hold(3,'left',32)
+ advance(24 if ice else 12);cmd('menu',**{'open':True})
+ after=world();observed['moved']=after;save('surface-moved');a=after['actors'];b=before['actors']
+ assert len({v['room'] for v in a})==2 and not after['progressing'],after
+ assert all(not v['fallen'] for v in a) and after['lives']==before['lives'],after
+ assert all(a[p]['x']==b[p]['x'] for p in (0,3)),(before,after)
+ assert all(a[p]['y']==b[p]['y'] for p in (1,2)),(before,after)
+ if ice:
+  vx=[after['links'][p]['vx'] for p in (1,2)]
+  assert 0<vx[0]<24 and -24<vx[1]<0 and a[1]['x']>b[1]['x'] and a[2]['x']<b[2]['x'],(before,after)
+  # Fixed-frame neutral continuations avoid measuring TCP latency as friction.
+  # The longer sample also compares complete room-audio state and PCM.
+  for frames in (16,128):
+   name=f'ice-release-{frames}'
+   with (out/(name+'.log')).open('w') as f:
+    result=subprocess.run([os.sys.executable,str(ROOT/'tests/smb2_coop_probe.py'),'--exe',str(exe),
+     '--rom',str(args.rom.resolve()),'--out',str(out/name),'--continue-from',str(out/'surface-moved.cycstate'),
+     '--frames-after',str(frames)]+(['--audio'] if frames==128 else []),cwd=ROOT,env=env,stdout=f,stderr=subprocess.STDOUT,
+     creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+   assert result.returncode==0,(out/(name+'.log')).read_text()
+   cmd('load_state',path=str(out/name/'native.cycstate'));released=world();observed[name]=released
+   assert all(not released['actors'][p]['buttons'] and released['actors'][p]['y']==a[p]['y'] for p in (1,2)),released
+   rv=[released['links'][p]['vx'] for p in (1,2)]
+   if frames==16:assert 0<rv[0]<vx[0] and vx[1]<rv[1]<0,(vx,released)
+   else:assert rv==[0,0],released
+ else:
+  steps=after['steps']-before['steps']
+  assert a[1]['x']==b[1]['x']-steps and a[2]['x']==b[2]['x']+steps,(steps,b,a)
+  assert all(not a[p]['buttons'] and not after['links'][p]['vx'] for p in (1,2)),after
+ cmd('screenshot',layer='picture',path=str(out/'surface.png'))
+ (out/'passed.json').write_text(json.dumps({'passed':True,'ice':ice,'forced':observed['forced'],
+  'binary_sha256':hashlib.sha256(exe.read_bytes()).hexdigest(),
+  'scope':'authored ice acceleration and native release friction with complete deterministic continuation' if ice else 'authored opposite conveyor motion once per world step with another occupied room'},indent=2))
+ print('PASS native authored','ice acceleration, friction and deterministic continuation' if ice else 'opposite conveyors and independent occupied rooms',flush=True)
+
+if args.ice or args.conveyors:
+ surface_case();close();atexit.unregister(close);raise SystemExit(0)
+
 def rocket_case():
  advance(180);hold(1,'start',4);advance(120)
  for addr,val in ((0x4e7,10),(0x531,10),(0x635,3)):cmd('write_ram',addr=addr,val=val)
