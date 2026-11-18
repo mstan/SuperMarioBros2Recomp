@@ -22,11 +22,14 @@ ap.add_argument('--climb',action='store_true',help='Use authored1-1 vines for op
 ap.add_argument('--quicksand',action='store_true',help='Use authored 2-1 quicksand for independent entry heights, sinking and jumping')
 ap.add_argument('--quicksand-fast',action='store_true',help='Use authored 2-2 fast quicksand for independent sinking, jumping and native depth deaths')
 ap.add_argument('--dig',action='store_true',help='Use authored 2-1 sand for native digging, shared collision edits and cached revisits')
+ap.add_argument('--pow',action='store_true',help='Use an authored 1-1 POW block for native pickup, throw, room quake and enemy defeat')
+ap.add_argument('--stopwatch',action='store_true',help='Pull the fifth original large vegetable and verify room-isolated native stopwatch freeze and expiry')
+ap.add_argument('--star',action='store_true',help='Collect the native fifth-cherry star as a nonanchor and verify independent contact effects and original expiry')
 ap.add_argument('--ice',action='store_true',help='Use authored 4-1 ice for independent native acceleration and release friction')
 ap.add_argument('--conveyors',action='store_true',help='Use authored 7-2 conveyor belts for simultaneous opposite native floor motion')
 args=ap.parse_args()
 if args.rocket_cached and not args.rocket:ap.error('--rocket-cached requires --rocket')
-if sum((args.rocket,args.falling_log,args.whale,args.climb,args.quicksand,args.quicksand_fast,args.dig,args.ice,args.conveyors))>1:ap.error('Select one platform mechanic per run')
+if sum((args.rocket,args.falling_log,args.whale,args.climb,args.quicksand,args.quicksand_fast,args.dig,args.ice,args.conveyors,args.pow,args.stopwatch,args.star))>1:ap.error('Select one platform mechanic per run')
 exe=args.exe.resolve();out=args.out.resolve();out.mkdir(parents=True,exist_ok=False)
 shutil.copytree(exe.parent/'mods/packages',out/'mods/packages')
 (out/'config.ini').write_text('[Audio]\nEnabled=1\nVolume=0\n[Video]\nFullscreen=0\n')
@@ -150,6 +153,192 @@ def surface_case():
 
 if args.ice or args.conveyors:
  surface_case();close();atexit.unregister(close);raise SystemExit(0)
+
+def pow_case():
+ advance(180);hold(1,'start',4);advance(120)
+ for player in range(1,5):hold(player,'a',4);advance(80)
+ wait_for(lambda:world()['ready'],1800,'native stage entry')
+ cmd('menu',**{'open':True})
+ for player in range(1,5):cmd('smb2_coop_actor',player=player,invulnerability=255,health=31)
+ cmd('smb2_coop_actor',player=2,area=2,x=120,y=80,state=0,invulnerability=255)
+ room=world()['actors'][1]['room'];pages=room_byte(room,SYMBOLS['CurrentLevelPages'])+1
+ assert room_byte(room,SYMBOLS['IsHorizontalLevel'])
+ terrain=bytes.fromhex(cmd('smb2_coop_room',room=room,addr=0x6000,len=pages*240)['hex'])
+ offset=next(i for i,t in enumerate(terrain) if t==0x6c)
+ x=offset//240*256+offset%16*16;y=offset%240//16*16
+ observed['authored']={'stage':0,'area':2,'room':room,'offset':offset,'x':x,'y':y}
+ observed['forced']={'room_positions_health_and_invulnerability':True,'item_enemy_or_quake_results':False}
+ cmd('smb2_coop_actor',player=2,x=x,y=y-32,state=0,invulnerability=255)
+ cmd('smb2_coop_actor',player=3,area=2,x=x+96,y=y-32,state=0,invulnerability=255)
+ save('pow-pickup-pending');cmd('menu',**{'open':False});advance(8);hold(2,'b',8)
+ held=wait_for(lambda:next((o for o in objects(room) if o['type']==0x3a and o['state']==1),None),180,'native authored POW pickup')
+ wait_for(lambda:world()['actors'][1]['holding'] and world()['actors'][1]['state']==0,180,'native POW lifting completes')
+ cmd('menu',**{'open':True});before=world();observed['held']={'world':before,'object':held,'objects':objects(room)}
+ assert room_byte(room,0x6000+offset)!=0x6c,'Original POW terrain is consumed by native pickup'
+ targets=[o for o in observed['held']['objects'] if o['type']==1 and o['state']==1 and o['collision']&4 and abs(o['x']-x)<192]
+ assert targets,observed['held'];save('pow-throw-pending')
+ cmd('menu',**{'open':False});advance(4);hold(2,'b',8)
+ wait_for(lambda:room_byte(room,SYMBOLS['POWQuakeTimer']),180,'native POW floor impact')
+ cmd('menu',**{'open':True});quake=world();timer=room_byte(room,SYMBOLS['POWQuakeTimer'])
+ observed['quake']={'world':quake,'timer':timer,'objects':objects(room)};save('pow-quake')
+ assert timer and not room_byte(quake['actors'][0]['room'],SYMBOLS['POWQuakeTimer']),observed['quake']
+ assert not quake['actors'][1]['holding'] and all(a['health']==31 and not a['fallen'] for a in quake['actors']),quake
+ cmd('menu',**{'open':False});advance(8);cmd('menu',**{'open':True})
+ after=world();remaining=room_byte(room,SYMBOLS['POWQuakeTimer']);nodes=objects(room)
+ observed['after']={'world':after,'timer':remaining,'objects':nodes}
+ assert remaining==max(0,timer-(after['steps']-quake['steps'])),'Quake advances once per room tick, not once per local view'
+ assert all(not any(n['slot']==o['slot'] and n['source']==o['source'] and n['state']==1 for n in nodes) for o in targets),observed['after']
+ assert all(a['health']==31 and not a['fallen'] for a in after['actors']) and after['lives']==before['lives'] and not after['progressing'],after
+ # A second visitor sees the consumed native block, including after cache inactivity.
+ cmd('smb2_coop_actor',player=2,area=0,x=120,y=448,state=0,invulnerability=255)
+ cmd('smb2_coop_actor',player=3,area=0,x=160,y=448,state=0,invulnerability=255)
+ cmd('menu',**{'open':False});advance(8);cmd('menu',**{'open':True})
+ cmd('smb2_coop_actor',player=3,area=2,x=x,y=y-32,state=0,invulnerability=255)
+ assert room_byte(room,0x6000+offset)!=0x6c,'An inactive/revisited room must not recreate the consumed block'
+ save('pow-revisited');cmd('screenshot',layer='picture',path=str(out/'pow.png'))
+ (out/'passed.json').write_text(json.dumps({'passed':True,'forced':observed['forced'],
+  'binary_sha256':hashlib.sha256(exe.read_bytes()).hexdigest(),
+  'scope':'authored native POW pickup, throw, room-isolated single-tick quake, native grounded enemy defeat and persistent consumption'},indent=2))
+ print('PASS native authored POW pickup/throw, shared room quake, original enemy defeat and revisit',flush=True)
+
+if args.pow:
+ pow_case();close();atexit.unregister(close);raise SystemExit(0)
+
+def stopwatch_case():
+ advance(180);hold(1,'start',4);advance(120)
+ for player in range(1,5):hold(player,'a',4);advance(80)
+ wait_for(lambda:world()['ready'],1800,'native stage entry')
+ cmd('menu',**{'open':True})
+ for player in range(1,5):cmd('smb2_coop_actor',player=player,invulnerability=255,health=31)
+ room=world()['actors'][0]['room'];pages=room_byte(room,SYMBOLS['CurrentLevelPages'])+1
+ terrain=bytes.fromhex(cmd('smb2_coop_room',room=room,addr=0x6000,len=pages*240)['hex'])
+ offset=next(i for i,t in enumerate(terrain) if t==0x44)
+ assert not room_byte(room,SYMBOLS['IsHorizontalLevel'])
+ x=offset%16*16;y=offset//240*240+offset%240//16*16
+ observed['authored']={'stage':0,'area':0,'room':room,'offset':offset,'x':x,'y':y}
+ observed['forced']={'positions_health_invulnerability_and_four_prior_large_vegetables':True,'stopwatch_timer_enemy_motion_or_expiry':False}
+ cmd('smb2_coop_actor',player=3,area=2,x=160,y=176,state=0,invulnerability=255)
+ foreign=world()['actors'][2]['room']
+ cmd('smb2_coop_actor',player=2,x=x,y=y-16,state=0,invulnerability=255)
+ cmd('write_ram',addr=SYMBOLS['BigVeggiesPulled'],val=4)
+ save('stopwatch-pickup-pending');cmd('menu',**{'open':False});advance(4);hold(2,'b',8)
+ wait_for(lambda:room_byte(room,SYMBOLS['StopwatchTimer'])>240,180,'native fifth vegetable activates stopwatch')
+ cmd('menu',**{'open':True});before=world();timer=room_byte(room,SYMBOLS['StopwatchTimer'])
+ frozen=[o for o in objects(room) if o['state']==1 and o['type']==3]
+ moving=[o for o in objects(foreign) if o['state']==1 and o['type']==1]
+ observed['before']={'world':before,'timer':timer,'objects':frozen,'foreign':moving}
+ assert frozen and moving and not room_byte(foreign,SYMBOLS['StopwatchTimer']),observed['before']
+ assert room_byte(room,SYMBOLS['BigVeggiesPulled'])==0 and room_byte(room,0x6000+offset)!=0x44
+ save('stopwatch-frozen');cmd('load_state',path=str(out/'stopwatch-frozen.cycstate'))
+ assert {k:v for k,v in world().items() if k!='id'}=={k:v for k,v in before.items() if k!='id'}
+ cmd('menu',**{'open':False});advance(40);cmd('menu',**{'open':True})
+ after=world();remaining=room_byte(room,SYMBOLS['StopwatchTimer']);nodes=objects(room);other=objects(foreign)
+ observed['frozen_after']={'world':after,'timer':remaining,'objects':nodes,'foreign':other}
+ steps=after['steps']-before['steps']
+ assert timer-remaining in (steps//2,(steps+1)//2),'Native stopwatch counts half-speed once per room, regardless of overlapping actors'
+ for original in frozen:
+  obj=next(o for o in nodes if o['slot']==original['slot'] and o['source']==original['source'])
+  assert (obj['x'],obj['y'],obj['state'])==(original['x'],original['y'],1),(original,obj)
+  assert obj['updates']-original['updates']==steps,(steps,original,obj)
+ assert any(any(o['slot']==m['slot'] and o['source']==m['source'] and (o['x'],o['y'])!=(m['x'],m['y']) for o in other) for m in moving),observed['frozen_after']
+ assert not room_byte(foreign,SYMBOLS['StopwatchTimer']),observed['frozen_after']
+ cmd('menu',**{'open':False})
+ wait_for(lambda:not room_byte(room,SYMBOLS['StopwatchTimer']),600,'native stopwatch expiry')
+ advance(24);cmd('menu',**{'open':True});observed['expired']={'world':world(),'objects':objects(room)}
+ assert any(any(o['slot']==m['slot'] and o['source']==m['source'] and (o['x'],o['y'])!=(m['x'],m['y']) for o in observed['expired']['objects']) for m in frozen),observed['expired']
+ assert not observed['expired']['world']['progressing'] and observed['expired']['world']['lives']==before['lives'],observed['expired']
+ with (out/'continuation.log').open('w') as f:
+  result=subprocess.run([os.sys.executable,str(ROOT/'tests/smb2_coop_probe.py'),'--exe',str(exe),'--rom',str(args.rom.resolve()),
+   '--out',str(out/'continuation'),'--continue-from',str(out/'stopwatch-frozen.cycstate'),'--frames-after','120','--audio'],
+   cwd=ROOT,env=env,stdout=f,stderr=subprocess.STDOUT,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+ assert result.returncode==0,(out/'continuation.log').read_text()
+ cmd('screenshot',layer='picture',path=str(out/'stopwatch.png'))
+ (out/'passed.json').write_text(json.dumps({'passed':True,'forced':observed['forced'],'binary_sha256':hashlib.sha256(exe.read_bytes()).hexdigest(),
+  'scope':'original fifth vegetable pickup, shared-room enemy freeze with other room moving, native timer cadence/expiry, current save/load and deterministic full audio continuation'},indent=2))
+ print('PASS native stopwatch pickup, independent rooms, shared freeze, expiry and full continuation',flush=True)
+
+if args.stopwatch:
+ stopwatch_case();close();atexit.unregister(close);raise SystemExit(0)
+
+def star_case():
+ advance(180);hold(1,'start',4);advance(120)
+ for player in range(1,5):hold(player,'a',4);advance(80)
+ wait_for(lambda:world()['ready'],1800,'native stage entry')
+ cmd('menu',**{'open':True})
+ for player,px in ((2,32),(3,64),(4,224)):
+  cmd('smb2_coop_actor',player=player,x=px,y=448,state=0,invulnerability=255,health=31)
+ intro=world()['actors'][0]['room'];pages=room_byte(intro,SYMBOLS['CurrentLevelPages'])+1
+ terrain=bytes.fromhex(cmd('smb2_coop_room',room=intro,addr=0x6000,len=pages*240)['hex'])
+ door=[i for i,t in enumerate(terrain) if t in (0x50,0x51,0x52,0x83) and not(t==0x83 and i+16<len(terrain) and terrain[i+16]==0x83)][-1]
+ cmd('smb2_coop_actor',player=1,x=door%16*16,y=door//240*240+door%240//16*16-16,state=0,invulnerability=255,health=31)
+ cmd('menu',**{'open':False});advance(4);hold(1,'up',8)
+ wait_for(lambda:world()['actors'][0]['area']==2,180,'native P1 intro door')
+ cmd('menu',**{'open':True});room=world()['actors'][0]['room']
+ cmd('smb2_coop_actor',player=1,x=16,y=176,state=0,invulnerability=255)
+ cmd('smb2_coop_actor',player=2,area=2,x=120,y=176,state=0,invulnerability=255,health=31)
+ for player in (3,4):cmd('smb2_coop_actor',player=player,area=0,x=120,y=448,state=0,invulnerability=255,health=31)
+ pages=room_byte(room,SYMBOLS['CurrentLevelPages'])+1
+ terrain=bytes.fromhex(cmd('smb2_coop_room',room=room,addr=0x6000,len=pages*240)['hex'])
+ cherry=next(i for i,t in enumerate(terrain) if t==0x4e)
+ x=cherry//240*256+cherry%16*16;y=cherry%240//16*16
+ observed['authored']={'stage':0,'area':2,'room':room,'cherry_offset':cherry,'x':x,'y':y}
+ observed['forced']={'positions_health_damage_protection_and_four_prior_cherries':True,'star_creation_collection_timer_enemy_defeat_or_damage_result':False}
+ cmd('smb2_coop_actor',player=2,x=x,y=y-16,state=0,invulnerability=255)
+ cmd('write_ram',addr=SYMBOLS['CherryCount'],val=4)
+ save('star-cherry-pending');cmd('menu',**{'open':False})
+ star=wait_for(lambda:next((o for o in objects(room) if o['type']==0x45 and o['state']==1),None),180,'native fifth cherry creates star')
+ cmd('menu',**{'open':True});observed['created']=star
+ assert room_byte(room,0x6000+cherry)!=0x4e and room_byte(room,SYMBOLS['CherryCount'])==0
+ # Position this original spawned star on safe authored ground. Its native
+ # collision handler must grant the effect; no invincibility result is set.
+ cmd('smb2_coop_object',room=room,slot=star['slot'],x=80,y=176)
+ cmd('smb2_coop_actor',player=2,x=80,y=160,state=0,invulnerability=255)
+ save('star-pickup-pending');cmd('menu',**{'open':False})
+ wait_for(lambda:world()['links'][1]['star'],180,'native P2 star collection')
+ cmd('menu',**{'open':True});before=world();observed['before']={'world':before,'objects':objects(room),'audio':cmd('smb2_coop_audio')}
+ assert before['actors'][0]['room']==before['actors'][1]['room'] and all(before['links'][p]['star']==0 for p in (0,2,3)),before
+ save('star-effect');cmd('menu',**{'open':False});advance(40);cmd('menu',**{'open':True})
+ after=world();observed['timed']={'world':after,'objects':objects(room)}
+ steps=after['steps']-before['steps'];elapsed=before['links'][1]['star']-after['links'][1]['star']
+ assert elapsed in (steps//8,(steps+7)//8) and elapsed>0 and after['links'][1]['star']>0,(before,after)
+ assert all(after['links'][p]['star']==0 for p in (0,2,3)) and all(not a['fallen'] for a in after['actors']),after
+ for old in observed['before']['objects']:
+  if old['type']!=1 or old['state']!=1 or old['x']>300:continue
+  obj=next(o for o in observed['timed']['objects'] if o['slot']==old['slot'] and o['source']==old['source'])
+  assert obj['updates']-old['updates']==steps,'The extra native player timer tail must not run enemy logic again'
+ enemies=[o for o in objects(room) if o['type']==1 and o['state']==1 and o['x']<320]
+ pair=next((a,b) for a in enemies for b in enemies if a['slot']!=b['slot'] and abs(a['x']-b['x'])>=40)
+ for player,obj in zip((2,1),pair):
+  cmd('smb2_coop_actor',player=player,x=obj['x'],y=obj['y']-16,state=0,invulnerability=0,health=31)
+ observed['contacts_before']={'world':world(),'targets':pair};save('star-contact-pending')
+ cmd('menu',**{'open':False});advance(8);cmd('menu',**{'open':True})
+ contact=world();observed['contacts_after']={'world':contact,'objects':objects(room)}
+ assert contact['actors'][0]['health']==15 and contact['actors'][1]['health']==31,observed['contacts_after']
+ assert not any(o['slot']==pair[0]['slot'] and o['source']==pair[0]['source'] and o['state']==1 for o in observed['contacts_after']['objects']),observed['contacts_after']
+ for player,px in ((1,16),(2,80)):cmd('smb2_coop_actor',player=player,x=px,y=176,state=0,invulnerability=255)
+ last_protected=world()['steps']
+ def expired():
+  nonlocal last_protected
+  w=world()
+  if w['steps']-last_protected>=160:
+   for player in range(1,5):cmd('smb2_coop_actor',player=player,invulnerability=255)
+   last_protected=w['steps']
+  return w if not w['links'][1]['star'] else None
+ cmd('menu',**{'open':False});observed['expired']=wait_for(expired,600,'native nonanchor star expiry')
+ advance(8);cmd('menu',**{'open':True});observed['restored_audio']=cmd('smb2_coop_audio')
+ assert all(v['music']==1 for v in observed['restored_audio']['voices']),observed['restored_audio']
+ assert observed['expired']['lives']==before['lives'] and not observed['expired']['progressing'],observed['expired']
+ with (out/'continuation.log').open('w') as f:
+  result=subprocess.run([os.sys.executable,str(ROOT/'tests/smb2_coop_probe.py'),'--exe',str(exe),'--rom',str(args.rom.resolve()),
+   '--out',str(out/'continuation'),'--continue-from',str(out/'star-effect.cycstate'),'--frames-after','120','--audio'],
+   cwd=ROOT,env=env,stdout=f,stderr=subprocess.STDOUT,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+ assert result.returncode==0,(out/'continuation.log').read_text()
+ (out/'passed.json').write_text(json.dumps({'passed':True,'forced':observed['forced'],'binary_sha256':hashlib.sha256(exe.read_bytes()).hexdigest(),
+  'scope':'native fifth-cherry star and collection, nonanchor eight-frame countdown, isolated invincible contact/native hostile damage, original expiry/music and deterministic full audio continuation'},indent=2))
+ print('PASS native star creation/contact, per-player timer, independent damage, expiry and full continuation',flush=True)
+
+if args.star:
+ star_case();close();atexit.unregister(close);raise SystemExit(0)
 
 def rocket_case():
  advance(180);hold(1,'start',4);advance(120)

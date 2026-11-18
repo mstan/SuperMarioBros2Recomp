@@ -1227,6 +1227,23 @@ static bool controlled_world(unsigned index) {
     }
     return ok;
 }
+static void step_actor_timers(unsigned seat) {
+    Actor *a=&world.actor[seat];
+    CycModRegs regs;cyc_mod_regs(&regs);
+    uint8_t frame_counter=ram()[0x10];
+    if(!cyc_mod_isolate_begin()){++world.failures;return;}
+    load_room(&world.room[a->room]);push(a);poke(0x10,frame_counter);
+    actor_scope=true;actor_owner=seat;
+    cyc_mod_allow_isolated_hooks(true);
+    /* The room anchor already ran this native tail in RunFrame_Common.
+     * Other occupants need the same state timers AND the original eight-frame
+     * star countdown/music restoration, without another room or enemy tick. */
+    regs.x=3;
+    bool ok=call(SMB2_DecrementPlayerStateTimers_Loop,&regs);
+    if(ok)pull(a);
+    cyc_mod_isolate_end();actor_scope=false;
+    object_limits(world.primary_binding!=0);
+}
 static int area_reset(uint16_t address) {
     (void)address;
     if(!world_scope&&!actor_scope&&!world.primary_binding)return 0;
@@ -1397,10 +1414,8 @@ static int frame(uint16_t address) {
         --world.lives;sync_team();poke(SMB2_GameMode,world.lives?1:2);world.team_retry=1;
     }
     sync_team();
-    for(unsigned p=replaced?0:1;p<world.count;++p)if(!(native_timers_done&(1u<<p))) {
-        const unsigned counters[]={P_PlayerStateTimer,P_FreeSubconsTimer,P_PlayerWalkFrameCounter,P_DamageInvulnTime};
-        for(unsigned i=0;i<4;++i)if(world.actor[p].data[counters[i]])--world.actor[p].data[counters[i]];
-    }
+    for(unsigned p=replaced?0:1;p<world.count;++p)
+        if(!(native_timers_done&(1u<<p)))step_actor_timers(p);
     if(replaced) {
         bool handoff=primary->room!=room;
         if(handoff) {
@@ -1616,8 +1631,8 @@ void smb2_coop_play_debug(int id) {
     n+=(size_t)snprintf(fields+n,sizeof fields-n,"],\"links\":[");
     for(unsigned p=0;p<world.count;++p) {
         const Actor *a=&world.actor[p];
-        n+=(size_t)snprintf(fields+n,sizeof fields-n,"%s{\"seat\":%u,\"standing_on\":%u,\"held_by\":%u,\"carrying\":%u,\"vx\":%d,\"vy\":%d,\"size\":%u,\"state_timer\":%u,\"exit_page_pending\":%u,\"exit_page\":%u}",
-            p?",":"",p+1,a->standing_on,a->held_by,a->carrying,(int8_t)a->data[P_PlayerXVelocity],(int8_t)a->data[P_PlayerYVelocity],a->data[P_PlayerCurrentSize],a->data[P_PlayerStateTimer],a->exit_page_valid,a->exit_page);
+        n+=(size_t)snprintf(fields+n,sizeof fields-n,"%s{\"seat\":%u,\"standing_on\":%u,\"held_by\":%u,\"carrying\":%u,\"vx\":%d,\"vy\":%d,\"size\":%u,\"state_timer\":%u,\"exit_page_pending\":%u,\"exit_page\":%u,\"star\":%u}",
+            p?",":"",p+1,a->standing_on,a->held_by,a->carrying,(int8_t)a->data[P_PlayerXVelocity],(int8_t)a->data[P_PlayerYVelocity],a->data[P_PlayerCurrentSize],a->data[P_PlayerStateTimer],a->exit_page_valid,a->exit_page,a->data[P_StarInvincibilityTimer]);
     }
     snprintf(fields+n,sizeof fields-n,"]");cyc_tcp_ok(id,fields);
 }

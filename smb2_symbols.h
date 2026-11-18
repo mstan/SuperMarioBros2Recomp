@@ -570,6 +570,8 @@
 #define SMB2_CopyLevelDataToMemory_BANK 7
 #define SMB2_DamagePlayer 0xB9FA
 #define SMB2_DamagePlayer_BANK 1
+#define SMB2_DecrementPlayerStateTimers_Loop 0xF159
+#define SMB2_DecrementPlayerStateTimers_Loop_BANK 7
 #define SMB2_DoAreaReset 0xF6DA
 #define SMB2_DoAreaReset_BANK 7
 #define SMB2_DoorAnimation_Unlocked 0xB964

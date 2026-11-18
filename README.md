@@ -169,6 +169,19 @@ audio. `--conveyors` checks simultaneous opposite World 7-2 belts, with exactly
 one pixel of floor motion per world step and unaffected teammates in another
 room. Both cases pass on Windows and Linux. Stage access, positions, health and
 damage protection are forced; terrain, movement and friction results are not.
+`--pow` exercises an original World 1-1 block's pickup, throw, shared-room quake,
+native enemy defeat and persistent consumption. `--stopwatch` forces four prior
+large vegetables, then checks the native fifth pickup, room-local enemy freeze,
+unaffected movement in another room, original countdown and expiry.
+`--star` forces four prior cherries, collects an authored fifth cherry and its
+original spawned star, then checks individual invincibility, hostile damage to
+another player, original expiry and music restoration. Players sharing a room
+each run the original player-timer tail; the room and enemies still tick once.
+These cases pass on Windows and Linux, including complete native/interpreter
+continuation for stopwatch and star. `tests/smb2_coop_history_probe.py --star`
+also checks rewind and exact recorded hardware/world replay across star expiry;
+use a protected checkpoint with no more than 32 star-timer ticks remaining so
+the whole scenario fits within retained rewind history.
 
 ## Downloads
 
