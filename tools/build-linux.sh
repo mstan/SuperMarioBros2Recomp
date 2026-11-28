@@ -8,7 +8,7 @@ REPO="$(cd "$(dirname "$0")/.." && pwd)"
 BUILD="$REPO/build/production-linux"
 OUT="$REPO/release"
 VERSION=""
-JOBS=8
+JOBS=4
 ROM=""
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -26,25 +26,17 @@ APP=SuperMarioBros2Recomp
 SLUG=super-mario-bros-2-recomp
 # Override the bundled Windows SDL config, as in SMB USA.
 SDL_CONFIG="$(pkg-config --variable=libdir sdl2)/cmake/SDL2"
-cmake -S "$REPO" -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE=Release \
-    -DSDL2_DIR="$SDL_CONFIG" -DNESRECOMP_BACKEND=cycle -DNESRECOMP_ROM="$ROM"
-cmake --build "$BUILD" --target "$APP" -j"$JOBS"
+source "${NESRECOMP_ROOT:-$REPO/nesrecomp}/tools/platform_common.sh"
+nes_configure_build "$REPO" "$BUILD" "$APP" "$JOBS" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    -DSDL2_DIR="$SDL_CONFIG" -DNESRECOMP_BACKEND=cycle -DNESRECOMP_PPU_IMPL=HLE -DNESRECOMP_ROM="$ROM"
+
 
 TOOLS="$BUILD/appimage-tools"
 mkdir -p "$TOOLS" "$OUT"
 # Same verified tool builds used by SMB USA. Refuse changed continuous assets.
-fetch_tool() {
-    local url="$1" sha="$2" dest="$3"
-    if [ ! -f "$dest" ] || [ "$(sha256sum "$dest" | cut -d' ' -f1)" != "$sha" ]; then
-        curl -fL --retry 3 "$url" -o "$dest.tmp"
-        printf '%s  %s\n' "$sha" "$dest.tmp" | sha256sum -c -
-        mv "$dest.tmp" "$dest"
-    fi
-    chmod 0755 "$dest"
-}
-fetch_tool https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage \
+nes_fetch_checked_tool https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage \
     36a2d7e274d12e1050d0e9ecfe11d339ed54720b2bec464c286d53f8b07f5c62 "$TOOLS/linuxdeploy.AppImage"
-fetch_tool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage \
+nes_fetch_checked_tool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage \
     a6d71e2b6cd66f8e8d16c37ad164658985e0cf5fcaa950c90a482890cb9d13e0 "$TOOLS/appimagetool.AppImage"
 WORK="$(mktemp -d)"
 trap 'rm -rf -- "$WORK"' EXIT
