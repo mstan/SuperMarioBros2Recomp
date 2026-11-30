@@ -28,7 +28,7 @@ SLUG=super-mario-bros-2-recomp
 SDL_CONFIG="$(pkg-config --variable=libdir sdl2)/cmake/SDL2"
 source "${NESRECOMP_ROOT:-$REPO/nesrecomp}/tools/platform_common.sh"
 nes_configure_build "$REPO" "$BUILD" "$APP" "$JOBS" -G Ninja -DCMAKE_BUILD_TYPE=Release \
-    -DSDL2_DIR="$SDL_CONFIG" -DNESRECOMP_BACKEND=cycle -DNESRECOMP_PPU_IMPL=HLE -DNESRECOMP_ROM="$ROM"
+    -DSDL2_DIR="$SDL_CONFIG" -DNESRECOMP_BACKEND=cycle -DNESRECOMP_ROM="$ROM"
 
 
 TOOLS="$BUILD/appimage-tools"
