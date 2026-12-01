@@ -47,10 +47,10 @@ def run(args, name, aspect='32:9', camera='center', enemies='native', baseline=F
         extra = []
         options = dict(mods=args.mods, state=f'''format_version = 1
 [[package]]
-id = "super-mario-bros-2.enhancement.widescreen"
+id = "nesrecomp.widescreen"
 version = "1.0.0"
 [[feature]]
-package_id = "super-mario-bros-2.enhancement.widescreen"
+package_id = "nesrecomp.widescreen"
 id = "widescreen"
 enabled = true
 [feature.values]

@@ -34,7 +34,8 @@ if(NESRECOMP_BACKEND STREQUAL "cycle")
     nesrecomp_add_cycle_game(SuperMarioBros2Recomp
         ROM "${NESRECOMP_ROM}" GAME_CONFIG "${CMAKE_CURRENT_SOURCE_DIR}/game-cycle.toml"
         RECOMPILER "${NESRECOMP_HOST_COMPILER}" SEED_FILE "${CMAKE_CURRENT_SOURCE_DIR}/cyc_seeds.txt"
-        MODS GAME_ID "super-mario-bros-2-usa" PLAYERS 4 REGION NTSC
+        GAME_ID "super-mario-bros-2-usa" PLAYERS 4 REGION NTSC
+        WIDESCREEN WIDESCREEN_OPTIONS "${CMAKE_CURRENT_SOURCE_DIR}/mods/widescreen_options.toml"
         BOXART "${CMAKE_CURRENT_SOURCE_DIR}/boxart.tga"
         HOST_EXTRAS cycle_extras.c cycle_bridge.c game_widescreen.c mods/widescreen_plugin.c
             smb2_coop.c smb2_coop_native.c smb2_coop_play.c smb2_coop_audio.c

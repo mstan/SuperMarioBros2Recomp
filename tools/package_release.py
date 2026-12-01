@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'nesrecomp/tools'))
 from release_support import verify_zip, collect_licenses
 APP = 'SuperMarioBros2Recomp'
-PACKAGE = 'super-mario-bros-2.enhancement.widescreen'
+PACKAGE = 'nesrecomp.widescreen'
 MANIFEST = f'packages/{PACKAGE}/1.0.0/manifest.toml'
 COOP_PACKAGE = 'super-mario-bros-2.coop'
 COOP_MANIFEST = f'packages/{COOP_PACKAGE}/0.0.1/manifest.toml'

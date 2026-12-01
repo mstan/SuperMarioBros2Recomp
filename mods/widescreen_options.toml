@@ -1,0 +1,39 @@
+# This title's own choices under the engine's Widescreen mod (nesrecomp.widescreen).
+[[option]]
+feature = "widescreen"
+id = "hud"
+label = "Health display"
+type = "choice"
+default = "edges"
+[[option.choice]]
+value = "edges"
+label = "Left screen edge"
+[[option.choice]]
+value = "center"
+label = "Native position"
+
+[[option]]
+feature = "widescreen"
+id = "enemy_activation"
+label = "Enemy loading"
+type = "choice"
+default = "viewport"
+[[option.choice]]
+value = "viewport"
+label = "Load throughout the wide view"
+[[option.choice]]
+value = "native"
+label = "Original 4:3 loading"
+
+[[option]]
+feature = "widescreen"
+id = "camera"
+label = "Camera placement"
+type = "choice"
+default = "center"
+[[option.choice]]
+value = "center"
+label = "Keep native view centered"
+[[option.choice]]
+value = "room-edges"
+label = "Anchor to room edges (experimental)"
