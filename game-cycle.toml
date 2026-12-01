@@ -5,6 +5,144 @@ console = "nes"
 cycle_accurate = true
 
 [[mod_function_hook]]
+id = "super-mario-bros-2.coop.player-contacts"
+addr = 0xB63B
+length = 16
+crc32 = 0xC773AFCF
+
+[[mod_function_hook]]
+id = "super-mario-bros-2.coop.player-damage"
+addr = 0xB9FA
+length = 16
+crc32 = 0xE0C13575
+
+[[mod_function_hook]]
+id = "super-mario-bros-2.coop.subarea-enemies"
+addr = 0xF77D
+length = 16
+crc32 = 0x898F8716
+
+[[mod_function_hook]]
+id = "super-mario-bros-2.coop.player-screen"
+addr = 0xF228
+length = 16
+crc32 = 0xF7C861C5
+
+[[mod_function_hook]]
+id = "super-mario-bros-2.coop.campaign-driver"
+addr = 0xE665
+length = 16
+crc32 = 0x5FB48C13
+
+[[mod_function_hook]]
+id = "super-mario-bros-2.coop.campaign-input"
+addr = 0xF66F
+length = 16
+crc32 = 0x8ABDCF57
+
+[[mod_function_hook]]
+id = "super-mario-bros-2.coop.new-campaign"
+addr = 0xE3F9
+length = 16
+crc32 = 0x2A2F0568
+
+[[mod_function_hook]]
+id = "super-mario-bros-2.coop.physics-x"
+addr = 0x9E50
+length = 16
+crc32 = 0xD163550E
+
+[[mod_function_hook]]
+id = "super-mario-bros-2.coop.physics-y"
+addr = 0x9E4B
+length = 16
+crc32 = 0x56287A55
+
+[[mod_function_hook]]
+id = "super-mario-bros-2.coop.physics-x-copy"
+addr = 0xB90C
+length = 16
+crc32 = 0xD163550E
+
+[[mod_function_hook]]
+id = "super-mario-bros-2.coop.physics-y-copy"
+addr = 0xB907
+length = 16
+crc32 = 0x56287A55
+
+[[mod_function_hook]]
+id = "super-mario-bros-2.coop.controller"
+addr = 0x8A02
+length = 16
+crc32 = 0x11870DE4
+
+[[mod_function_hook]]
+id = "super-mario-bros-2.coop.bounds"
+addr = 0x88E8
+length = 16
+crc32 = 0xE8EB6777
+
+[[mod_function_hook]]
+id = "super-mario-bros-2.coop.destroy"
+addr = 0x89A9
+length = 16
+crc32 = 0x84588695
+
+[[mod_function_hook]]
+id = "super-mario-bros-2.coop.lose-life"
+addr = 0x8A77
+length = 16
+crc32 = 0xB2AE9B95
+
+[[mod_function_hook]]
+id = "super-mario-bros-2.coop.object"
+addr = 0x823D
+length = 16
+crc32 = 0x9E6F361C
+
+[[mod_function_hook]]
+id = "super-mario-bros-2.coop.frame"
+addr = 0xF146
+length = 16
+crc32 = 0x3542135F
+
+[[mod_function_hook]]
+id = "super-mario-bros-2.coop.area-reset"
+addr = 0xF6DA
+length = 16
+crc32 = 0x789AA5BF
+
+[[mod_function_hook]]
+id = "super-mario-bros-2.coop.selection"
+addr = 0xE288
+length = 16
+crc32 = 0x2B48873B
+
+[[mod_function_hook]]
+id = "super-mario-bros-2.coop.campaign-exit-page"
+addr = 0xF6A1
+length = 16
+crc32 = 0xFD6C24DF
+
+[[mod_function_hook]]
+id = "super-mario-bros-2.coop.selection-draw"
+addr = 0xE3A2
+length = 16
+crc32 = 0x54F69A1F
+
+[[mod_function_hook]]
+id = "super-mario-bros-2.coop.selection-input"
+addr = 0xE3A5
+length = 16
+crc32 = 0xAC80C200
+
+[[mod_function_hook]]
+id = "super-mario-bros-2.coop.selection-end"
+addr = 0xE3F8
+length = 16
+crc32 = 0x4D6D4917
+
+[[mod_function_hook]]
 id = "super-mario-bros-2.widescreen.spawn"
 addr = 0x8256
 length = 16
