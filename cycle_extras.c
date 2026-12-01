@@ -22,12 +22,6 @@ static const uint32_t *present(void *ctx,int *w,int *h) {(void)ctx;return smb2_c
 static void audio_mix(void *ctx,int16_t *samples,size_t count) {(void)ctx;smb2_coop_audio_mix(samples,count);}
 static bool option(void *ctx,const char *key,const char *value) {
     (void)ctx;
-#ifdef NESRECOMP_NET
-    if(!strcmp(key,"--coop-local-players")) {
-        if(!value||value[0]<'1'||value[0]>'3'||value[1])return false;
-        nes_netplay_set_local_players(value[0]-'0');return true;
-    }
-#endif
     if(!strcmp(key,"--coop-players")) {
         return value && value[0]>='1' && value[0]<='4' && !value[1] && smb2_coop_configure((unsigned)(value[0]-'0'));
     }
@@ -77,9 +71,6 @@ const CycHostExtras *cyc_host_extras(void) {
     static const CycHostOption options[]={
         {"--coop-players",true,"1|2|3|4: co-op roster"},
         {"--coop-view",true,"shared|split: offline co-op camera"},
-#ifdef NESRECOMP_NET
-        {"--coop-local-players",true,"1|2|3: local players on this online machine"},
-#endif
         {"--widescreen",true,"fit|16:9|21:9|32:9|off"},
         {"--widescreen-hud",true,"edges|center"},
         {"--widescreen-enemies",true,"viewport|native"},

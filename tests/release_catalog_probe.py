@@ -138,7 +138,7 @@ def main():
         enabled = 'true' if feature['package_id'] == COOP else 'false'
         text += '\n[[feature]]\npackage_id = "{}"\nid = "{}"\nenabled = {}\n'.format(feature['package_id'], feature['id'], enabled)
         if feature['package_id'] == COOP:
-            text += '[feature.values]\nplayers = "2"\nlocal-players = "2"\n'
+            text += '[feature.values]\nplayers = "2"\n'
         elif feature['package_id'] == WIDE:
             text += '[feature.values]\naspect = "21-9"\n'
     state.write_text(text)

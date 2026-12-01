@@ -28,7 +28,7 @@ A fallen player waits for the next stage. If everyone falls, the team spends
 one shared life and retries with the same characters. The stage finisher controls
 the original Bonus Chance screen. Bosses, Wart and the original ending remain.
 
-Offline play defaults to **Shared camera (Fit to screen)** under **Offline view**.
+Offline play defaults to **Shared camera** under **Camera**.
 The camera follows the group and stops scrolling when players reach opposite
 edges. After one player enters a new room, the camera stays with the rest of
 the party for about 2.5 seconds so they can finish what they are doing before
@@ -41,11 +41,9 @@ Shared camera mode plays the displayed room's music, including during the door
 delay. With independent views, music follows the first local player's room.
 Other displayed rooms contribute gameplay effects once, even if views overlap.
 
-For online play, set the party's total size and **Players on this PC when online**
-in Mods, then use Netplay to host or join. Machines can contribute multiple local
-players, with four total; assign each local player's controls separately. The
-host's party size is adopted before play and each machine keeps its local count.
-Seats follow peer order. Each machine displays its own local players' views.
+For online play, set the party's total size in Mods, then use Netplay to host
+or join. Each machine plays one player. The host's party size is adopted before
+play. Seats follow peer order. Each machine displays its own player's view.
 Party-size changes require restarting the game; there is no mid-stage joining.
 
 **Replay Capture** is a separate default-on Mods feature with its own saved
