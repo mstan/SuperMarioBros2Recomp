@@ -10,7 +10,8 @@ cmake --build build-cycle --config Release
 python tools/cycle_probe.py --exe build-cycle/Release/SuperMarioBros2Recomp.exe --rom "/path/to/Super Mario Bros. 2 (USA).nes" --out cycle-evidence/regression
 ```
 
-Adaptive widescreen remains a default-off launcher Mod. The live decoded map,
+Fresh profiles enable adaptive Fit widescreen in the launcher's Mods page;
+saved enable/aspect choices take precedence. The live decoded map,
 mapped CHR, health placement, camera anchoring and original enemy loader are
 retained. Graphics capture and distant basic walkers run the game's routines
 in isolated cycle-machine snapshots. Speculative work advances no PPU, APU or
@@ -24,7 +25,9 @@ Stock mode uses the original hardware picture and game logic. Jars, Subspace,
 pause cards and static screens retain a centered native fallback. As before,
 additional resident capacity covers basic walkers only; other enemy families
 retain their original limits. See WIDESCREEN.md for the existing experiment's
-scope. This port does not establish full-game coverage.
+scope. These original single-player widescreen checks are separate from the
+co-op campaign checks documented in README.md. The offline shared co-op camera
+fits the window, and independent co-op views keep their full 4:3 layout.
 
 Cycle F8/F9 save/load includes owned sprite packets, resident state and validated
 presentation options. Incompatible configurations are refused before restoring
@@ -54,7 +57,9 @@ Fresh relocated Windows packages restore pictures exactly, reject incompatible
 presentation states atomically, and expose the actual launcher Mod/options.
 Fit resizing follows 426, 560, 854 and 256 pixels. The explicit legacy backend
 compiles. Linux packaging receives a verified ROM and a writable Mods root;
-only shell syntax has been checked here, without a native Linux build.
+subsequent co-op work also qualifies native Linux gameplay, current-build
+state/history, audio continuation and online sessions. Packaged fresh defaults
+and saved choices have a separate release check in `tests/release_catalog_probe.py`.
 
-Stock and enhanced visible previews still require the owner's brief playtest
-before integration. No merge or publication has occurred.
+The earlier opening-route checks are retained alongside the later campaign
+checks. Build and delivery instructions are in README.md.
