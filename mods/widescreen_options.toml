@@ -30,10 +30,10 @@ feature = "widescreen"
 id = "camera"
 label = "Camera placement"
 type = "choice"
-default = "center"
+default = "room-edges"
+[[option.choice]]
+value = "room-edges"
+label = "Anchor to stage edges"
 [[option.choice]]
 value = "center"
 label = "Keep native view centered"
-[[option.choice]]
-value = "room-edges"
-label = "Anchor to room edges (experimental)"

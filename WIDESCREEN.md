@@ -1,10 +1,13 @@
-# SMB2 USA custom widescreen experiment
+# SMB2 USA widescreen
 
 This mod targets USA PRG0, payload CRC32 `57AC67AF`. Fit and the fixed presets use
 the engine's square-pixel presentation: widths 426, 560 and 854 at 240 lines.
-The native 256-pixel view stays centered by default. The optional **Anchor to
-room edges (experimental)** camera setting removes empty space at the ends of
-horizontal rooms without changing the guest camera or player movement.
+The camera anchors at the stage's edges by default (**Anchor to stage edges**):
+the wide view stops at the ends of horizontal rooms, so nothing outside the
+level shows, without changing the guest camera or player movement. **Keep native
+view centered** keeps the native 256-pixel view in the middle instead. Anything
+outside the room (a room narrower than the view, the sides of a vertical room)
+is drawn black, as around a 4:3 picture, in single-player and in co-op.
 
 ## Rendering and gameplay
 
@@ -17,7 +20,7 @@ against the absolute camera instead of treating nametable parity as world parity
 
 The original PPU pass continues running for guest-visible PPU behavior. Titles,
 transitions, jars and Subspace use a centered native fallback. Ordinary vertical
-rooms render their original 256-pixel width with the scene backdrop outside it.
+rooms render their original 256-pixel width with black outside it.
 The health sprites can be placed at the actual left screen edge.
 
 Pause and other static cards use the original centered PPU image. The game

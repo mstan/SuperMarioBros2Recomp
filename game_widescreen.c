@@ -1,15 +1,10 @@
-/* SMB2 USA's live decoded map is also its collision map. Optional room-edge
- * anchoring changes presentation and viewport loading, not the guest camera. */
+/* SMB2 USA's live decoded map is also its collision map. Room-edge anchoring
+ * (the default) changes presentation and viewport loading, not the guest
+ * camera; nothing outside the room is ever drawn (black, as around 4:3). */
 #include "game_widescreen.h"
 #include "smb2_symbols.h"
-#ifdef SMB2_CYCLE
 #include "cycle_bridge.h"
 #include "smb2_coop_play.h"
-#else
-#include "nes_runtime.h"
-#include "nes_video.h"
-#include "mapper.h"
-#endif
 #include "mod_runtime.h"
 #include "mod_function_hooks.h"
 #include "mod_savestate.h"
@@ -18,15 +13,11 @@
 #include <string.h>
 #include <stdlib.h>
 
-#ifndef SMB2_CYCLE
-extern uint16_t g_rts_target;
-extern int g_recomp_stack_top;
-#endif
 
 #define R(name) g_ram[SMB2_##name]
 #define PREFIX "super-mario-bros-2.widescreen."
 static int s_enabled, s_ready, s_edges=1, s_extended=1, s_busy, s_virtual;
-static int s_room_edges;
+static int s_room_edges=1;
 static NesAspectMode s_aspect=NES_ASPECT_FIT;
 static uint64_t s_wide_frames, s_fallback_frames, s_spawns, s_latches;
 static int s_camera, s_camera_y, s_seam_samples, s_seam_errors;
@@ -76,11 +67,7 @@ static int camera_y(void) { return (R(ScreenYHi)<<8)|R(ScreenYLo); }
 static int object_x(int n) { return (g_ram[SMB2_ObjectXHi+n]<<8)|g_ram[SMB2_ObjectXLo+n]; }
 static int gameplay(void) { return R(AreaInitialized) && R(CurrentLevelPages)<10; }
 static int coop_gameplay(void) {
-#ifdef SMB2_CYCLE
     return smb2_coop_play_active();
-#else
-    return 0;
-#endif
 }
 static int wide_gameplay(void) { return !coop_gameplay() && s_enabled && gameplay() && R(IsHorizontalLevel) && !R(InSubspaceOrJar); }
 static int view_left(int native_camera,int width) {
@@ -104,19 +91,7 @@ static void packet_from_oam(Packet *p,int world_x) {
         v->x=(int16_t)(world_x+(int)o[3]-128);v->y=o[0]+1;v->tile=o[1];v->attr=o[2];
     }
 }
-static void rts(void) {
-#ifndef SMB2_CYCLE
-    uint8_t lo=g_ram[0x100+(uint8_t)++g_cpu.S];
-    uint8_t hi=g_ram[0x100+(uint8_t)++g_cpu.S];
-    g_rts_target=(uint16_t)(lo|(hi<<8));
-#endif
-}
 static void guest_call(void (*fn)(void)) {
-#ifndef SMB2_CYCLE
-    /* push_all_jsr: every host-initiated call supplies a real RTS operand. */
-    g_ram[0x100+g_cpu.S--]=0xff;
-    g_ram[0x100+g_cpu.S--]=0xfe;
-#endif
     fn();
 }
 static void detach_distant_walkers(void) {
@@ -138,7 +113,7 @@ static int virtual_collision_hook(uint16_t addr) {
     if(!s_virtual)return 0;
     /* Distant residents have no player contact. They return to a native
      * interaction slot before entering the player's neighborhood. */
-    rts();return 1;
+    return 1; /* The cycle hook performs the caller's RTS. */
 }
 static void update_residents(void) {
     int px=R(PlayerXHi)*256+R(PlayerXLo);
@@ -154,7 +129,6 @@ static void update_residents(void) {
             int slot;for(slot=0;slot<5&&g_ram[SMB2_EnemyState+slot];slot++);
             if(slot<5) {push(a,slot);a->active=0;a->next.count=0;s.transfers++;continue;}
         }
-#ifdef SMB2_CYCLE
         CPU6502State saved_cpu=g_cpu;
         Resident candidate=*a;
         if(!smb2_cycle_begin())continue;
@@ -183,39 +157,6 @@ static void update_residents(void) {
             if(raw<128&&raw_addr>=0x6000&&raw_addr+raw<0x8000)cyc_mod_poke((uint16_t)(raw_addr+raw),(uint8_t)(cyc_mod_peek((uint16_t)(raw_addr+raw))&0x7f));
             a->next.count=0;
         }
-#else
-        uint8_t ram[0x800],sram[0x2000],runtime[1024];
-        int length=runtime_get_state_blob(runtime,sizeof runtime);if(length<=0)continue;
-        CPU6502State cpu=g_cpu;uint16_t target=g_rts_target;
-        int bail=g_bail_active,stack=g_recomp_stack_top;
-        memcpy(ram,g_ram,sizeof ram);memcpy(sram,g_sram,sizeof sram);
-        runtime_begin_unclocked();s_busy++;s_virtual=1;
-        memset(g_ram+SMB2_EnemyState,0,9);push(a,0);
-        /* Only the private screen projection changes. Collision continues
-         * reading the real decoded area at the object's absolute position. */
-        int cam=wx-128;
-        R(ScreenBoundaryLeftHi)=(uint8_t)(cam>>8);R(ScreenBoundaryLeftLo)=(uint8_t)cam;
-        R(ScreenBoundaryRightHi)=(uint8_t)((cam+255)>>8);R(ScreenBoundaryRightLo)=(uint8_t)(cam+255);
-        R(EnemyRawDataOffset)=0xff;
-        g_ram[0x12]=0;g_ram[0xf4]=0x40;
-        if(!R(StopwatchTimer)) {if(R(ObjectTimer1))R(ObjectTimer1)--;if(R(ObjectTimer2))R(ObjectTimer2)--;}
-        if(R(ObjectFlashTimer))R(ObjectFlashTimer)--;
-        if(!(g_ram[0x10]&1)&&R(ObjectStunTimer))R(ObjectStunTimer)--;
-        for(int i=0;i<64;i++)g_ram[0x200+i*4]=0xf8;
-        g_cpu.X=0;guest_call(func_9AB5_b1);
-        g_cpu.X=0;guest_call(func_823D_b1);
-        uint8_t raw=a->data[F_EnemyRawDataOffset];pull(a,0);a->data[F_EnemyRawDataOffset]=raw;
-        packet_from_oam(&a->next,wx);
-        if(!a->data[F_EnemyState])a->active=0;
-        memcpy(g_ram,ram,sizeof ram);memcpy(g_sram,sram,sizeof sram);g_cpu=cpu;
-        if(!a->active) {
-            int raw_addr=R(RawEnemyData)|(g_ram[SMB2_RawEnemyData+1]<<8);
-            if(raw<128&&raw_addr>=0x6000&&raw_addr+raw<0x8000)g_sram[raw_addr+raw-0x6000]&=0x7f;
-            a->next.count=0;
-        }
-        g_bail_active=bail;g_recomp_stack_top=stack;g_rts_target=target;
-        s_virtual=0;s_busy--;runtime_end_unclocked();runtime_set_state_blob(runtime,length);
-#endif
         s.updates++;
     }
 }
@@ -224,7 +165,6 @@ static void update_residents(void) {
  * Each object gets an independent packet, so extended sprites need neither
  * wrapped 8-bit X coordinates nor unused slots in the original OAM. */
 static void capture_graphics(void (*fn)(void), int slot) {
-#ifdef SMB2_CYCLE
     CPU6502State saved_cpu=g_cpu;Packet packet={0};
     if(!smb2_cycle_begin())return;
     int wx=object_x(slot);s_busy++;
@@ -234,26 +174,6 @@ static void capture_graphics(void (*fn)(void), int slot) {
     if(ok)packet_from_oam(&packet,wx);
     cyc_mod_isolate_end();g_cpu=saved_cpu;s_busy--;
     if(ok)s.next[slot]=packet;
-#else
-    uint8_t ram[0x800],runtime[1024];
-    int length=runtime_get_state_blob(runtime,sizeof runtime);
-    if (length<=0) return;
-    CPU6502State cpu=g_cpu;
-    int bail=g_bail_active,stack=g_recomp_stack_top;
-    uint16_t target=g_rts_target;
-    memcpy(ram,g_ram,sizeof ram);
-    int wx=object_x(slot);
-    runtime_begin_unclocked(); s_busy++;
-    for (int i=0;i<64;i++) g_ram[0x200+i*4]=0xf8;
-    R(SpriteTempScreenX)=128;
-    g_ram[0xee]=0;
-    /* Vertical clipping and object-specific invisibility remain the game's. */
-    guest_call(fn);
-    packet_from_oam(&s.next[slot],wx);
-    memcpy(g_ram,ram,sizeof ram); g_cpu=cpu;
-    g_bail_active=bail; g_recomp_stack_top=stack; g_rts_target=target;
-    s_busy--; runtime_end_unclocked(); runtime_set_state_blob(runtime,length);
-#endif
 }
 static int graphics_hook(uint16_t addr) {
     if (!wide_gameplay() || s_busy || g_cpu.X>=9) return 0;
@@ -274,7 +194,6 @@ static int spawn_hook(uint16_t addr) {
     memset(s.graphics_seen,0,sizeof s.graphics_seen);
     if(s_extended) {detach_distant_walkers();update_residents();}
     if (!s_extended || R(BossBeaten)) return 0;
-#ifdef SMB2_CYCLE
     CPU6502State saved_cpu=g_cpu;Presentation before=s;
     uint8_t ram[2048],work[8192],scratch[0x14],stack_page[256];uint64_t before_spawns=s_spawns;
     memcpy(scratch,g_ram,sizeof scratch);memcpy(stack_page,g_ram+0x100,sizeof stack_page);
@@ -297,39 +216,12 @@ static int spawn_hook(uint16_t addr) {
         memcpy(ram,scratch,sizeof scratch);memcpy(ram+0x100,stack_page,sizeof stack_page);
         smb2_cycle_commit_memory(ram,work);
     } else {s=before;s_spawns=before_spawns;}
-#else
-    CPU6502State cpu=g_cpu;
-    uint8_t scratch[0x14],stack_page[256],runtime[1024];
-    int length=runtime_get_state_blob(runtime,sizeof runtime);
-    if (length<=0) return 0;
-    memcpy(scratch,g_ram,sizeof scratch); memcpy(stack_page,g_ram+0x100,256);
-    int bail=g_bail_active,stack=g_recomp_stack_top; uint16_t target=g_rts_target;
-    int left=view_left(camera(),g_render_width),first=(left-32)&~15;
-    int end=left+g_render_width+32,limit=(R(CurrentLevelPages)+1)*256;
-    if (first<0) first=0;
-    if (end>limit) end=limit;
-    runtime_begin_unclocked(); s_busy++;
-    for (int wx=first;wx<end;wx+=16) {
-        detach_distant_walkers();
-        g_ram[5]=(uint8_t)wx; g_ram[6]=(uint8_t)(wx>>8);
-        /* Native initialization retains authored positions, raw-record
-         * ownership, facing, per-type state and the reserved projectile slots. */
-        int before=0; for(int n=0;n<5;n++) before+=g_ram[SMB2_EnemyState+n]!=0;
-        guest_call(func_827D_b1);
-        int after=0; for(int n=0;n<5;n++) after+=g_ram[SMB2_EnemyState+n]!=0;
-        if(after>before) s_spawns+=(unsigned)(after-before);
-    }
-    s_busy--; runtime_end_unclocked(); runtime_set_state_blob(runtime,length);
-    memcpy(g_ram,scratch,sizeof scratch); memcpy(g_ram+0x100,stack_page,256);
-    g_cpu=cpu; g_bail_active=bail; g_recomp_stack_top=stack; g_rts_target=target;
-#endif
     return 0; /* The native boundary check still runs, with its normal RTS. */
 }
 
 static int bounds_hook(uint16_t addr) {
     (void)addr;
     if (!wide_gameplay() || !s_extended || s_busy || g_cpu.X>=9) return 0;
-#ifdef SMB2_CYCLE
     CPU6502State incoming=g_cpu,first_result;
     uint8_t ram[2048],work[8192],stack_page[256];memcpy(stack_page,g_ram+0x100,sizeof stack_page);
     uint8_t left_hi=R(ScreenBoundaryLeftHi),left_lo=R(ScreenBoundaryLeftLo);
@@ -348,24 +240,6 @@ static int bounds_hook(uint16_t addr) {
     if(!ok)return 0;
     memcpy(ram+0x100,stack_page,sizeof stack_page);smb2_cycle_commit_memory(ram,work);
     g_cpu=first_result;return 1; /* The cycle hook performs the caller's RTS. */
-#else
-    uint8_t left_hi=R(ScreenBoundaryLeftHi),left_lo=R(ScreenBoundaryLeftLo);
-    uint8_t right_hi=R(ScreenBoundaryRightHi),right_lo=R(ScreenBoundaryRightLo);
-    int left=view_left(camera(),g_render_width),right=left+g_render_width-1;
-    R(ScreenBoundaryLeftHi)=(uint8_t)(left>>8); R(ScreenBoundaryLeftLo)=(uint8_t)left;
-    R(ScreenBoundaryRightHi)=(uint8_t)(right>>8); R(ScreenBoundaryRightLo)=(uint8_t)right;
-    /* No vblank/save may observe temporary widened guest boundaries. */
-    runtime_begin_unclocked();s_busy++; func_88E8_b1(); s_busy--;
-    R(ScreenBoundaryLeftHi)=left_hi; R(ScreenBoundaryLeftLo)=left_lo;
-    R(ScreenBoundaryRightHi)=right_hi; R(ScreenBoundaryRightLo)=right_lo;
-    runtime_end_unclocked();
-    /* Keep the native OAM clipping intact: wide packets draw the margins.
-     * Otherwise the original byte-sized sprite X wraps into the center. */
-    CPU6502State cpu=g_cpu; uint16_t target=g_rts_target;
-    runtime_begin_unclocked(); guest_call(func_8894_b1); runtime_end_unclocked();
-    g_cpu=cpu; g_rts_target=target;
-    return 1;
-#endif
 }
 
 static int map_pixel(int wx,int wy,int *palette) {
@@ -432,7 +306,6 @@ static int render(uint32_t *out,int width,int height,int x0,const uint32_t *nati
     /* SMB2 starts horizontal areas in the second nametable. Its page parity
      * is not the absolute world-page parity; unwrap only the pixel scroll. */
     if(R(IsHorizontalLevel)) s_camera+=((sx-s_camera+128)&255)-128;
-#ifdef SMB2_CYCLE
     else {
         /* The guest has advanced the next frame's camera during VBlank.
          * Vertical nametables wrap at 240 rows, rather than byte 256. */
@@ -440,14 +313,18 @@ static int render(uint32_t *out,int width,int height,int x0,const uint32_t *nati
         if(delta>120)delta-=240;if(delta<-120)delta+=240;
         s_camera_y+=delta;
     }
-#endif
     s_view_left=view_left(s_camera,width);
     s_native_x0=s_camera-s_view_left;
     s_hud_x=s_edges?16:x0+16;
     x0=s_native_x0;
     s_seam_errors=s_seam_samples=0;
+    /* The room's bounds: past them is outside the level, never drawn. */
+    int room_w=R(IsHorizontalLevel)?(R(CurrentLevelPages)+1)*256:256;
+    int room_h=R(IsHorizontalLevel)?240:(R(CurrentLevelPages)+1)*240;
     for(int y=0;y<height;y++) for(int x=0;x<width;x++) {
-        int pal=0,color=map_pixel(s_camera+x-x0,s_camera_y+y,&pal);
+        int wx=s_camera+x-x0,wy=s_camera_y+y;
+        if(wx<0||wx>=room_w||wy<0||wy>=room_h) {out[y*width+x]=0xff000000u;s_opaque[y*width+x]=0;continue;}
+        int pal=0,color=map_pixel(wx,wy,&pal);
         out[y*width+x]=g_nes_palette[g_ppu_pal[pal]&63];
         s_opaque[y*width+x]=(uint8_t)(color>0);
         if(x>=x0+8 && x<x0+248) {
@@ -490,7 +367,7 @@ void game_widescreen_configure(const char *aspect,const char *hud,const char *en
     NesAspectMode mode;
     if(nes_video_aspect_from_name(aspect,&mode)&&mode!=NES_ASPECT_STOCK)s_aspect=mode;
     s_edges=!hud||strcmp(hud,"center");s_extended=!enemies||strcmp(enemies,"native");
-    s_room_edges=camera_mode&&!strcmp(camera_mode,"room-edges");apply();
+    s_room_edges=!camera_mode||strcmp(camera_mode,"center");apply();
 }
 void game_widescreen_init(void) {
     memset(&s,0,sizeof s);
@@ -534,7 +411,6 @@ int game_widescreen_debug(const char *cmd,int id) {
         residents,(unsigned long long)s.updates,(unsigned long long)s.transfers);
     return 1;
 }
-#ifdef SMB2_CYCLE
 void game_widescreen_cycle_stats(FILE *file,uint64_t frame) {
     int residents=0;for(int i=0;i<RESIDENTS;i++)residents+=s.resident[i].active;
     CycModStats stats;cyc_mod_stats(&stats);
@@ -567,22 +443,14 @@ static int load(const uint8_t *buf,int len) {
     if(!validate(buf,len))return 0;CycleStateHeader h;memcpy(&h,buf,sizeof h);memcpy(&s,buf+sizeof h,sizeof s);
     s_wide_frames=h.wide_frames;s_fallback_frames=h.fallback_frames;s_spawns=h.spawns;s_latches=h.latches;return 1;
 }
-#else
-static int save(uint8_t *buf,int cap) {if(cap<(int)sizeof s)return -1;memcpy(buf,&s,sizeof s);return sizeof s;}
-static int load(const uint8_t *buf,int len) {if(len!=(int)sizeof s)return 0;memcpy(&s,buf,sizeof s);return 1;}
-#endif
 NES_MOD_CONSTRUCTOR(register_widescreen_hooks) {
-#ifdef SMB2_CYCLE
 #define nes_mod_register_function_entry_plugin smb2_cycle_register_hook
-#endif
     nes_mod_register_function_entry_plugin(PREFIX "spawn",SMB2_CheckObjectSpawnBoundaries,spawn_hook);
     nes_mod_register_function_entry_plugin(PREFIX "bounds",SMB2_HandleEnemyScreenBounds,bounds_hook);
     nes_mod_register_function_entry_plugin(PREFIX "graphics",SMB2_RenderSprite,graphics_hook);
     nes_mod_register_function_entry_plugin(PREFIX "object-graphics",SMB2_RenderSprite_DrawObject,graphics_hook);
     nes_mod_register_function_entry_plugin(PREFIX "resident-contact",0xb7e5,virtual_collision_hook);
     nes_mod_register_savestate_hook(PREFIX "presentation",save,load);
-#ifdef SMB2_CYCLE
     nes_mod_register_savestate_validator(PREFIX "presentation",validate);
 #undef nes_mod_register_function_entry_plugin
-#endif
 }

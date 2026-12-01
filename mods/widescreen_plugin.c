@@ -5,7 +5,7 @@ static void reset(void) {game_widescreen_enable(0);}
 static void activate(void) {
     const char *package="nesrecomp.widescreen";
     char aspect[32]="fit",hud[32]="edges",enemies[32]="viewport";
-    char camera[32]="center";
+    char camera[32]="room-edges";
     nes_mod_option_value(package,"widescreen","aspect",aspect,sizeof aspect);
     nes_mod_option_value(package,"widescreen","hud",hud,sizeof hud);
     nes_mod_option_value(package,"widescreen","enemy_activation",enemies,sizeof enemies);

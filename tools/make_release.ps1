@@ -1,59 +1,90 @@
-# Create one clean local Windows ZIP. No publishing or delivery.
-param([string]$Rom,[string]$BuildDir='build-cycle',[string]$OutDir='release/cycle-preview',[string]$Python,[switch]$SkipBuild,[ValidateRange(1,32)][int]$Jobs=2,[ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version)
-$ErrorActionPreference='Stop'
-$root=[IO.Path]::GetFullPath((Split-Path -Parent $PSScriptRoot))
-$build=if ([IO.Path]::IsPathRooted($BuildDir)) { [IO.Path]::GetFullPath($BuildDir) } else { [IO.Path]::GetFullPath((Join-Path $root $BuildDir)) }
-$out=if ([IO.Path]::IsPathRooted($OutDir)) { [IO.Path]::GetFullPath($OutDir) } else { [IO.Path]::GetFullPath((Join-Path $root $OutDir)) }
-function Invoke-HiddenBuild([string]$Executable, [string[]]$ToolArguments) {
-    $quoted = foreach ($value in $ToolArguments) {
-        $escaped = [regex]::Replace($value, '(\\*)"', '$1$1\"')
-        $escaped = [regex]::Replace($escaped, '(\\+)$', '$1$1')
-        '"' + $escaped + '"'
-    }
-    $info = New-Object Diagnostics.ProcessStartInfo
-    $info.FileName = $Executable
-    $info.Arguments = $quoted -join ' '
-    $info.WorkingDirectory = $root
-    $info.UseShellExecute = $false
-    $info.CreateNoWindow = $true
-    $info.WindowStyle = [Diagnostics.ProcessWindowStyle]::Hidden
-    $info.RedirectStandardOutput = $true
-    $info.RedirectStandardError = $true
-    $process = New-Object Diagnostics.Process
-    $process.StartInfo = $info
-    try {
-        $null = $process.Start()
-        $stdout = $process.StandardOutput.ReadToEndAsync()
-        $stderr = $process.StandardError.ReadToEndAsync()
-        $process.WaitForExit()
-        Write-Output $stdout.GetAwaiter().GetResult()
-        Write-Output $stderr.GetAwaiter().GetResult()
-        if ($process.ExitCode -ne 0) { throw "$Executable failed ($($process.ExitCode))" }
-    } finally { $process.Dispose() }
+<#
+Build the Windows release ZIP through the engine's packager.
+Usage: powershell -File tools/make_release.ps1 -Rom PATH [-BuildDir DIR] [-SkipBuild] [-Version X.Y.Z]
+No ROM, save, settings or mods/state.toml ships.
+#>
+param(
+  [string]$Rom,
+  [string]$BuildDir = 'build-cycle',
+  [switch]$SkipBuild,
+  [ValidatePattern('^(\d+\.\d+\.\d+)?$')][string]$Version = ''
+)
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+$buildRoot = if ([IO.Path]::IsPathRooted($BuildDir)) { [IO.Path]::GetFullPath($BuildDir) } else { Join-Path $root $BuildDir }
+$cmakeCache = Join-Path $buildRoot 'CMakeCache.txt'
+$engineRoot = Join-Path $root 'nesrecomp'
+if (Test-Path -LiteralPath $cmakeCache) {
+  $engineSetting = [regex]::Match((Get-Content -LiteralPath $cmakeCache -Raw), '(?m)^NESRECOMP_ROOT:[^=]+=(.*)\r?$')
+  if ($engineSetting.Success) { $engineRoot = $engineSetting.Groups[1].Value.TrimEnd("`r") }
 }
+$cmakeArgs = @()
+if ($Version) { $cmakeArgs += "-DNESRECOMP_GAME_VERSION=$Version" }
+$label = if ($Version) { "-$Version" } else { '' }
+$readme = @'
+Super Mario Bros. 2 (USA) - NESRecomp
+====================================
 
-if (-not $SkipBuild) {
-    $cmake='C:\Program Files\CMake\bin\cmake.exe'
-    if (-not (Test-Path -LiteralPath $cmake)) { $cmake=(Get-Command cmake.exe -ErrorAction Stop).Source }
-    $engine=Join-Path $root 'nesrecomp'
-    if (-not $Rom) { throw 'Supply -Rom with the original USA PRG0 image.' }
-    $git='C:/Program Files/Git/cmd/git.exe'
-    if (-not (Test-Path -LiteralPath $git)) { $git=(Get-Command git.exe -ErrorAction Stop).Source }
-    $revision=(Invoke-HiddenBuild $git @('-C',$root,'rev-parse','HEAD') | Out-String).Trim()
-    $gameVersion=if ($Version) { $Version } else { 'development' }
-    $cmakeArgs=@('-DSMB2_COOP_NET_TEST_BOOT=OFF','-DNESRECOMP_STARTUP_DIAGNOSTICS=ON',
-        "-DNESRECOMP_BUILD_REVISION=$revision","-DNESRECOMP_GAME_VERSION=$gameVersion")
-    & (Join-Path $engine 'tools/build_cycle_windows.ps1') -ProjectRoot $root -Rom $Rom -BuildDir $build -EngineRoot $engine -Jobs $Jobs -CMakeArgs $cmakeArgs
+Supply your own Super Mario Bros. 2 (USA), PRG0 ROM.
+Required PRG+CHR payload CRC32: 57AC67AF. No ROM is included.
+Open the game to select the ROM in the shared recomp-ui launcher.
+
+In Mods, enable Co-op and choose the whole party size.
+Assign each local player's keyboard or controller in Input settings. For
+online play, use Netplay to host or join; each PC plays one player. Each player selects an available character with their own
+left/right and A. Shared selection and original game menus remain intact.
+Offline play defaults to Shared camera. Teammates follow
+through doors after a short delay. Choose Split screen under Camera
+for separate room travel and a full 4:3 picture for each player. Online
+players always have independent views. Fallen players' views follow the
+first living player in seat order.
+
+Widescreen is on by default in Mods with Fit to screen (16:9, 21:9 and
+32:9 also available; turning it off returns 4:3). The camera stops at the
+stage's edges so nothing outside the level shows. Health placement, enemy
+loading and camera placement are its options. Saved choices take precedence.
+No settings, ROM cache or save files are included in the package.
+
+Subspace, jars and pause cards keep their original centered width.
+Vertical rooms keep their authored width. Some enemy families retain
+native capacity and behavior limits.
+Save states are for the build that made them.
+See WIDESCREEN.md for details. --widescreen off overrides saved mod settings.
+
+Replay Capture is a separate Mods feature, enabled by default. It records
+inputs and checkpoints locally in diagnostics so a problem can be reproduced.
+Its on/off choice is saved independently of co-op and widescreen. Session
+logs also appear in diagnostics. Recordings and logs stay on your computer.
+Replay capture pauses during online matches and resumes offline. Online
+session logs and determinism digests remain available.
+
+Use F8/F9 for current-build state save/load. Save states are build-specific;
+native saved progress is separate.
+
+Controls: arrows = D-pad, Z = A, X = B, Enter = Start, Backslash = Select.
+Escape = menu, F11 = fullscreen, F12 = screenshot, hold Tab = fast-forward.
+Gamepads and launcher-configurable bindings are supported.
+
+Linux: chmod +x the AppImage, then run it. Built and tested on Ubuntu 24.04
+x86_64; older distributions may need newer glibc. If FUSE is unavailable,
+run with --appimage-extract-and-run. Keep the AppImage in a writable folder
+for portable mod settings and saves. Graphics drivers remain system-provided.
+
+Source: https://github.com/mstan/SuperMarioBros2Recomp
+License: PolyForm Noncommercial 1.0.0; see LICENSE.txt and licenses/.
+
+'@
+$extra = @{
+  'WIDESCREEN.md' = (Join-Path $root 'WIDESCREEN.md')
+  'licenses/Game-PERMISSIONS.md' = (Join-Path $root 'PERMISSIONS.md')
 }
-$cache=Get-Content -LiteralPath (Join-Path $build 'CMakeCache.txt') -Raw
-if ($cache -notmatch '(?m)^NESRECOMP_BACKEND:STRING=cycle\r?$') { throw 'Refusing to package a legacy build.' }
-if (-not $Python) {
-    $match=[regex]::Match($cache,'(?m)^Python3_EXECUTABLE:[^=]+=(.*)\r?$')
-    $Python=if ($match.Success) { $match.Groups[1].Value.TrimEnd("`r") } else { (Get-Command python.exe -ErrorAction Stop).Source }
+$packageArgs = @{
+  ProjectRoot = $root; Target = 'SuperMarioBros2Recomp'; Title = 'Super Mario Bros. 2'
+  BuildDir = $buildRoot; ArchiveName = "SuperMarioBros2Recomp$label-windows-x64.zip"
+  ReadmeText = $readme; AdditionalFiles = $extra; CMakeArgs = $cmakeArgs
 }
-$engineMatch=[regex]::Match($cache,'(?m)^NESRECOMP_ROOT:[^=]+=(.*)\r?$')
-$engine=if($engineMatch.Success){$engineMatch.Groups[1].Value.TrimEnd("`r")}else{Join-Path $root 'nesrecomp'}
-& (Join-Path $engine 'tools/stage_windows_runtime.ps1') -BuildDir $build -Target SuperMarioBros2Recomp
-$packageArgs=@((Join-Path $PSScriptRoot 'package_release.py'),'--platform','windows','--build',$build,'--out',$out)
-if ($Version) { $packageArgs+=@('--version',$Version) }
-Invoke-HiddenBuild $Python $packageArgs
+if ($SkipBuild) { $packageArgs.SkipBuild = $true } else {
+  if (-not $Rom) { throw 'Supply -Rom with the original USA PRG0 image.' }
+  $packageArgs.Rom = $Rom
+}
+& (Join-Path $engineRoot 'tools/package_cycle_windows.ps1') @packageArgs

@@ -1,8 +1,7 @@
 # Cycle CPU migration
 
-The default backend is `cycle`. Supply the original USA PRG0 ROM, payload
-CRC32 `57ac67af`; no ROM is distributed. The former backend remains available
-with `-DNESRECOMP_BACKEND=legacy` in a separate build directory.
+The engine's cycle CPU is the only backend. Supply the original USA PRG0 ROM,
+payload CRC32 `57ac67af`; no ROM is distributed.
 
 ```sh
 cmake -S . -B build-cycle -DNESRECOMP_ROM="/path/to/Super Mario Bros. 2 (USA).nes"
