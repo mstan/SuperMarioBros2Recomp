@@ -202,8 +202,7 @@ cmake --build build-cycle --config Release
 ```
 
 CMake verifies the ROM and generates cycle C from `game-cycle.toml` and the
-interpreter seed file. Do not edit generated C. The former backend is available
-with `-DNESRECOMP_BACKEND=legacy` and its existing `game.toml`/generated sources.
+interpreter seed file. Do not edit generated C.
 See [CYCLE-MIGRATION.md](CYCLE-MIGRATION.md) for validation and save-state changes.
 
 The pinned [SMB2 disassembly](https://github.com/Xkeeper0/smb2) documents the USA
@@ -211,17 +210,12 @@ addresses. On Windows, `python tools/gen_widescreen_symbols.py --rom smb2.nes`
 assembles and verifies its PRG/CHR payload against the ROM before refreshing
 `smb2_symbols.h`.
 
-Local unpublished cycle preview packages use `tools/make_release.ps1 -Rom
-"path/to/stock.nes"` on Windows (Python 3.11+), or
-`bash tools/build-linux.sh --rom "/path/to/stock.nes" --version 1.2.0` on Linux.
-The Windows script also supports `-SkipBuild` for a verified Release build and
-`-Jobs 2` to bound compilation. Packages stage the shared launcher, co-op,
-widescreen and Replay Capture manifests; ROMs, generated guest code, saves,
-local settings and recordings are excluded. No `mods/state.toml` is shipped.
-The Linux wrapper refreshes packaged manifests while retaining saved choices.
-After campaign qualification and final catalog labeling, `-Version X.Y.Z` on
-Windows or `--release --version X.Y.Z` on Linux produces the final release name.
-These commands create local artifacts; they do not publish or deliver them.
+Release packages come from the engine's packager: `tools/make_release.ps1 -Rom
+"path/to/stock.nes" [-Version X.Y.Z]` on Windows (`-SkipBuild` reuses a build),
+or `bash tools/build-linux.sh --rom "/path/to/stock.nes"` on Linux. Packages
+stage the shared launcher and the co-op, widescreen and Replay Capture
+manifests; ROMs, generated guest code, saves, local settings and recordings are
+excluded. These commands create local artifacts; they do not publish them.
 TCP diagnostics start only when requested with `--tcp`. Linux prerequisites are
 CMake, Ninja, GCC/G++, Python 3.11+, `libsdl2-dev`, `libgl1-mesa-dev`, `curl`,
 `file` and `patchelf`. Use a fresh output directory for each packaging run.

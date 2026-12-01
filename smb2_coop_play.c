@@ -1846,8 +1846,12 @@ static void render_view(unsigned index,int left,int top,int width,unsigned hud_m
         int mx=r->ram[SMB2_IsHorizontalLevel]?(wx&255)/16:wx/16;
         int my=r->ram[SMB2_IsHorizontalLevel]?wy/16:(wy%240)/16;
         unsigned color=0,group=0;
-        if(wx>=0&&wy>=0&&page>=0&&mx<16&&my<15&&
-           ((r->subarea&&page==10)||(!r->subarea&&page<=r->ram[SMB2_CurrentLevelPages]&&page<10))) {
+        if(!(wx>=0&&wy>=0&&page>=0&&mx<16&&my<15&&
+             ((r->subarea&&page==10)||(!r->subarea&&page<=r->ram[SMB2_CurrentLevelPages]&&page<10)))) {
+            /* Outside the room: never show the void past the stage's edges. */
+            view[y*width+x]=0xff000000u;opaque[y*width+x]=0;continue;
+        }
+        {
             unsigned meta=r->subarea?r->ram[SMB2_SubAreaTileLayout+my*16+mx]:r->work[page*240+my*16+mx];group=meta>>6;
             unsigned ptr=prg(SMB2_TileQuadPointersLo_BANK,SMB2_TileQuadPointersLo+group)|
                          (prg(SMB2_TileQuadPointersHi_BANK,SMB2_TileQuadPointersHi+group)<<8);

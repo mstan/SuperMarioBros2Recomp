@@ -16,7 +16,7 @@ import tomllib
 import zipfile
 
 APP = 'SuperMarioBros2Recomp'
-WIDE = 'super-mario-bros-2.enhancement.widescreen'
+WIDE = 'nesrecomp.widescreen'
 COOP = 'super-mario-bros-2.coop'
 REPLAY = 'nesrecomp.developer.replay'
 
