@@ -57,12 +57,11 @@ Required PRG+CHR payload CRC32: 57AC67AF. No ROM is included.
 Open the game to select the ROM in the shared recomp-ui launcher.
 
 In Mods, enable Co-op Development Preview and choose the whole party size.
-For online play, also choose the number of players on this PC. Assign each
-local player's keyboard or controller in Input settings, then use Netplay
-to host or join. Each player selects an available character with their own
+Assign each local player's keyboard or controller in Input settings. For
+online play, use Netplay to host or join; each PC plays one player. Each player selects an available character with their own
 left/right and A. Shared selection and original game menus remain intact.
-Offline play defaults to Shared camera (Fit to screen). Teammates follow
-through doors after a short delay. Choose Split screen under Offline view
+Offline play defaults to Shared camera. Teammates follow
+through doors after a short delay. Choose Split screen under Camera
 for separate room travel and a full 4:3 picture for each player. Online
 players always have independent views. Fallen players' views follow the
 first living player in seat order.
@@ -139,14 +138,14 @@ def stage(build, dest, platform, widescreen=False, *, version=None):
     # its target-specific replay package next to the executable. Never copy
     # the runtime's mutable state.toml or an unreviewed third-party package.
     sources[f'mods/{MANIFEST}'] = ROOT / 'mods/preloaded' / MANIFEST
-    for package in ('nesrecomp.developer.replay','nesrecomp.twitch-chat'):
+    for package in ('nesrecomp.developer.replay',):
         name=f'mods/packages/{package}/1.0.0/manifest.toml'
         sources[name]=runtime/name
     manifest = tomllib.loads(sources[f'mods/{MANIFEST}'].read_text())
     assert 'Experimental' in manifest['name']
     assert 'Experimental' in manifest['feature'][0]['name']
     assert manifest['feature'][0]['default_enabled'] is True
-    for package in ('nesrecomp.developer.replay','nesrecomp.twitch-chat'):
+    for package in ('nesrecomp.developer.replay',):
         profile=tomllib.loads(sources[f'mods/packages/{package}/1.0.0/manifest.toml'].read_text())
         assert str(profile['target'][0]['rom_crc32']).lower()==str(manifest['target'][0]['rom_crc32']).lower(), 'Framework package targets another original image'
     sources[f'mods/{COOP_MANIFEST}'] = ROOT / 'mods/preloaded' / COOP_MANIFEST
@@ -156,7 +155,7 @@ def stage(build, dest, platform, widescreen=False, *, version=None):
     assert next(o for o in wide['option'] if o['id'] == 'aspect')['default'] == 'fit'
     assert coop['feature'][0]['default_enabled'] is False
     assert replay['feature'][0]['default_enabled'] is True
-    assert {o['id'] for o in coop['option']} >= {'players', 'local-players'}
+    assert {o['id'] for o in coop['option']} >= {'players'}
     for manifest in (wide, coop):
         assert {'game_id': 'super-mario-bros-2-usa', 'rom_crc32': '57ac67af'} in manifest['target']
     if version:

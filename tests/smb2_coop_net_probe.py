@@ -10,7 +10,6 @@ parser.add_argument('--exe',type=Path,required=True)
 parser.add_argument('--rom',type=Path,required=True)
 parser.add_argument('--out',type=Path,required=True)
 parser.add_argument('--players',type=int,choices=(2,3,4),default=4)
-parser.add_argument('--local-players',help='Local humans per physical peer, e.g. 2,2 or 3,1 (total must equal --players)')
 parser.add_argument('--saved-players',action='store_true',help='Read party and local counts from the visible co-op mod saved choices instead of CLI/environment')
 parser.add_argument('--vanilla',action='store_true',help='Check the existing input-v2 path with the original single-player campaign and two peers')
 parser.add_argument('--host-controls',action='store_true',help='Use the SDL host action rows through game TCP instead of the wire-tick input fixture')
@@ -34,7 +33,7 @@ assert not args.campaign or fixture,'Campaign rollback needs a prepared native e
 if args.campaign:
  from smb2_coop_probe import mod_record
  expected_level=mod_record(fixture.read_bytes(),b'super-mario-bros-2.coop.world')[1][15]+1
-groups=[int(v) for v in args.local_players.split(',')] if args.local_players else [1]*party
+groups=[1]*party
 assert len(groups)>=2 and all(1<=n<=3 for n in groups) and sum(groups)==party,groups
 count=len(groups)
 if args.vanilla:assert groups==[1,1] and not args.saved_players and args.guest_players is None
@@ -106,7 +105,7 @@ for slot in range(count):
  if args.saved_players:
   assert configured>1,'Saved co-op mode requires at least two players'
   (d/'mods/state.toml').write_text('format_version = 1\n[[feature]]\npackage_id = "super-mario-bros-2.coop"\nid = "coop"\nenabled = true\n'
-   f'[feature.values]\nplayers = "{configured}"\nlocal-players = "{groups[slot]}"\n')
+   f'[feature.values]\nplayers = "{configured}"\n')
   env.pop('NES_NET_LOCAL_PLAYERS');flags=[]
  peer_exe=exe
  if args.lobby_url:

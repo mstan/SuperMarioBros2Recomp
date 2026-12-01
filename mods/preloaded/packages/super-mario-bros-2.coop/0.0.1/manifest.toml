@@ -26,13 +26,13 @@ id = "super-mario-bros-2.coop"
 [[option]]
 feature = "coop"
 id = "offline-view"
-label = "Offline view"
-description = "Shared camera fits the window and brings teammates through doors after a short delay. Split screen gives each player their own view and room travel. Online players always have independent views."
+label = "Camera"
+description = "Shared camera keeps the party on one screen and brings teammates through doors after a short delay. Split screen gives each player their own view and room travel. Online, each player always has their own view."
 type = "choice"
 default = "shared"
 [[option.choice]]
 value = "shared"
-label = "Shared camera (Fit to screen)"
+label = "Shared camera"
 [[option.choice]]
 value = "split"
 label = "Split screen"
@@ -41,7 +41,7 @@ label = "Split screen"
 feature = "coop"
 id = "players"
 label = "Party size"
-description = "Total players across all PCs. For local play, assign each player's controls in Input settings."
+description = "Total players. Offline, assign each player's controls in Input settings. Online, each PC plays one player."
 type = "choice"
 default = "4"
 [[option.choice]]
@@ -53,20 +53,3 @@ label = "3 players"
 [[option.choice]]
 value = "4"
 label = "4 players"
-
-[[option]]
-feature = "coop"
-id = "local-players"
-label = "Players on this PC when online"
-description = "This PC's share of the party. Assign each local player's controls in Input settings."
-type = "choice"
-default = "1"
-[[option.choice]]
-value = "1"
-label = "1 local player"
-[[option.choice]]
-value = "2"
-label = "2 local players"
-[[option.choice]]
-value = "3"
-label = "3 local players"

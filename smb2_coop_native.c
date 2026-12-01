@@ -200,11 +200,6 @@ static void activate(void) {
     char players[8] = "4";
     nes_mod_option_value("super-mario-bros-2.coop", "coop", "players", players, sizeof players);
     if (players[0] >= '2' && players[0] <= '4' && !players[1]) configure(players[0] - '0');
-#ifdef NESRECOMP_NET
-    char local[8]="1";
-    nes_mod_option_value("super-mario-bros-2.coop","coop","local-players",local,sizeof local);
-    if(local[0]>='1'&&local[0]<='3'&&!local[1])nes_netplay_set_local_players(local[0]-'0');
-#endif
 }
 NES_MOD_CONSTRUCTOR(register_coop) {
 #ifdef NESRECOMP_NET
