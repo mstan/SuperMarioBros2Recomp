@@ -39,11 +39,6 @@ static bool option(void *ctx,const char *key,const char *value) {
     else return false;
     return game_widescreen_arg(key,value)!=0;
 }
-void debug_server_send_fmt(const char *format,...) {
-    char raw[2048];va_list args;va_start(args,format);vsnprintf(raw,sizeof raw,format,args);va_end(args);
-    int id=0;if(sscanf(raw,"{\"id\":%d",&id)!=1)return;char *fields=strchr(raw,',');char *end=strrchr(raw,'}');if(!fields||!end)return;
-    *end=0;cyc_tcp_ok(id,fields+1);
-}
 static void tcp_state(int id,const char *line) {(void)line;smb2_cycle_sync();int w,h;cyc_render_present(&w,&h);game_widescreen_debug("smb2_ws_state",id);}
 static void tcp_coop(int id,const char *line) {(void)line;smb2_coop_debug(id);}
 static void tcp_world(int id,const char *line) {(void)line;smb2_coop_play_debug(id);}
