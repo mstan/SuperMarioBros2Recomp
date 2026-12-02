@@ -8,7 +8,7 @@
 #include "mod_runtime.h"
 #include "mod_function_hooks.h"
 #include "mod_savestate.h"
-#include "debug_server.h"
+#include "cyc_tcp.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -405,7 +405,7 @@ int game_widescreen_arg(const char *key,const char *value) {
 int game_widescreen_debug(const char *cmd,int id) {
     if(strcmp(cmd,"smb2_ws_state"))return 0;
     int residents=0;for(int n=0;n<RESIDENTS;n++)residents+=s.resident[n].active;
-    debug_server_send_fmt("{\"id\":%d,\"enabled\":%d,\"width\":%d,\"horizontal\":%d,\"area\":%d,\"pages\":%d,\"initialized\":%d,\"camera\":%d,\"camera_y\":%d,\"view_left\":%d,\"native_x0\":%d,\"room_edges\":%d,\"subarea\":%d,\"wide_frames\":%llu,\"fallback_frames\":%llu,\"extra_spawns\":%llu,\"terrain_samples\":%d,\"terrain_errors\":%d,\"residents\":%d,\"resident_updates\":%llu,\"transfers\":%llu}",
+    cyc_tcp_reply_fmt("{\"id\":%d,\"enabled\":%d,\"width\":%d,\"horizontal\":%d,\"area\":%d,\"pages\":%d,\"initialized\":%d,\"camera\":%d,\"camera_y\":%d,\"view_left\":%d,\"native_x0\":%d,\"room_edges\":%d,\"subarea\":%d,\"wide_frames\":%llu,\"fallback_frames\":%llu,\"extra_spawns\":%llu,\"terrain_samples\":%d,\"terrain_errors\":%d,\"residents\":%d,\"resident_updates\":%llu,\"transfers\":%llu}",
         id,s_enabled,g_render_width,R(IsHorizontalLevel),R(CurrentLevelArea),R(CurrentLevelPages),R(AreaInitialized),s_camera,s_camera_y,s_view_left,s_native_x0,s_room_edges,R(InSubspaceOrJar),
         (unsigned long long)s_wide_frames,(unsigned long long)s_fallback_frames,(unsigned long long)s_spawns,s_seam_samples,s_seam_errors,
         residents,(unsigned long long)s.updates,(unsigned long long)s.transfers);

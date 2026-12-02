@@ -11,7 +11,6 @@ set(NESRECOMP_ROOT "${CMAKE_SOURCE_DIR}/nesrecomp" CACHE PATH "NESRecomp engine 
 # (git submodule update --init) to fetch them at the recorded commits.
 # Code generation runs at configure time, into the build directory.
 
-option(NESRECOMP_STARTUP_DIAGNOSTICS "Record startup logs and Windows crash dumps" ON)
 option(SMB2_COOP_NET_TEST_BOOT "Enable build-specific offline fixtures for network QA (never release)" OFF)
 mark_as_advanced(SMB2_COOP_NET_TEST_BOOT)
 set(NESRECOMP_ROM "" CACHE FILEPATH "Original SMB2 USA PRG0 ROM, not distributed")
