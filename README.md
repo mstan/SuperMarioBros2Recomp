@@ -1,226 +1,198 @@
-# Super Mario Bros. 2 USA — NESRecomp
+# Super Mario Bros. 2 Recompiled
 
-Native recompilation of **Super Mario Bros. 2 (USA)**, the Doki Doki Panic-derived
-game. Supply your own USA PRG0 ROM (payload CRC32 `57AC67AF`). No ROM is included.
+> [!WARNING]
+> **Early preview — playtesters wanted**
+>
+> This game boots and appears to run well, but hasn’t been fully tested from start to finish.
+>
+> Co-op and netplay have not been tested.
+>
+> Build from source or [join RAID](https://discord.gg/Ad9BwSzctP) to request a playtest build.
 
-## Four-player co-op
+Play *Super Mario Bros. 2* as a native PC game, alone or with up to four
+players. Mario, Luigi, Toad and Princess can all play at once, on one screen,
+in split screen or online. Adaptive widescreen, save states, rewind and full
+keyboard and controller support come built in. You supply your own copy of
+the game.
 
-Enable **Co-Op** in the launcher's Mods page and choose **Party size**.
-Assign each player's keyboard or controller in Input settings before starting.
-Each player selects a unique character on the original character-selection screen:
-P1 chooses first, then the next player's cursor appears on the first available
-portrait. Left/right skips claimed characters and A confirms. Everyone spawns
-together after the last confirmation. Mario, Luigi, Toad and Princess retain
-their original movement, jumping, floating and lifting abilities.
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/coop-select.png" width="426" alt="Four players choosing Mario, Luigi, Toad and Princess on the character select screen">
+      <br><strong>Four-player co-op</strong><br>Every player picks a different character.
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/coop-shared-camera.png" width="426" alt="All four characters together at a door in World 1-1 on one shared screen">
+      <br><strong>Shared camera</strong><br>The whole party on one widescreen view.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/coop-split-screen.png" width="426" alt="Four-way split screen, each player in a different part of World 1-1">
+      <br><strong>Split screen</strong><br>Each player gets a full 4:3 view and can explore on their own.
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/widescreen.png" width="426" alt="Mario climbing a hill in World 1-1 in 16:9 widescreen">
+      <br><strong>Adaptive widescreen</strong><br>Single-player World 1-1 in 16:9.
+    </td>
+  </tr>
+</table>
 
-Players have independent controls and health. In split screen or online, take
-different doors, enter jars or Subspace independently, then meet again in the
-same shared world. Nearby players share enemies, carried items, pickups and
-terrain changes. Characters can stand on, lift, carry and throw teammates without
-friendly damage. Standing on a teammate prevents that teammate from jumping.
-The lower player can walk away while the upper player stays in place and falls
-when they lose support. Keys and carried objects keep one shared identity.
+All screenshots are captures of this build.
 
-Any player's stage completion or warp advances the whole team. A Subspace
-mushroom upgrades and heals everyone, including waiting players; ordinary hearts
-heal only their collector. Coins, extra lives and continues belong to the team.
-A fallen player waits for the next stage. If everyone falls, the team spends
-one shared life and retries with the same characters. The stage finisher controls
-the original Bonus Chance screen. Bosses, Wart and the original ending remain.
+## Features
 
-Offline play defaults to **Shared camera** under **Camera**.
-The camera follows the group and stops scrolling when players reach opposite
-edges. After one player enters a new room, the camera stays with the rest of
-the party for about 2.5 seconds so they can finish what they are doing before
-following. Choose **Split screen** for
-independent room travel and a full 4:3 view per player. Two views sit side by
-side, three put one below the first two, and four use a 2×2 grid. A fallen
-player’s view follows the first living player in seat order and switches as
-players fall. Selection, bonus and ending screens use the game's original layout.
-Shared camera mode plays the displayed room's music, including during the door
-delay. With independent views, music follows the first local player's room.
-Other displayed rooms contribute gameplay effects once, even if views overlap.
+Checked boxes indicate available features. Optional features are in the
+launcher's **Mods** page.
 
-For online play, set the party's total size in Mods, then use Netplay to host
-or join. Each machine plays one player. The host's party size is adopted before
-play. Seats follow peer order. Each machine displays its own player's view.
-Party-size changes require restarting the game; there is no mid-stage joining.
+| Available | Feature | What it adds |
+|:---------:|---------|--------------|
+| &#9745; | **Co-op for 2–4 players** | Each player picks a unique character and keeps their own controls, health and abilities. Players share enemies, items, coins, lives and stage progress. Off by default. |
+| &#9745; | **Shared camera or split screen** | **Shared camera** keeps the party on one screen and brings teammates through doors after a short delay. **Split screen** gives each player their own view and lets them explore different rooms. |
+| &#9745; | **Online co-op** | Play co-op over the internet, one player per PC, from the launcher's **Netplay** page. |
+| &#9745; | **Adaptive widescreen** | Shows more of each room. Choose **Fit to screen**, 16:9, 21:9 or 32:9. On by default; turn it off for the original 4:3 picture. |
+| &#9745; | **Widescreen options** | Health display at the screen edge or its original position, enemy loading across the wide view or the original range, and a camera that stops at stage edges. |
+| &#9745; | **Save states and rewind** | A save-state browser with preview pictures, and rewind to undo a mistake. |
+| &#9745; | **Keyboard and controller support** | Remap every button for keyboard or controller in the launcher, for each player. |
+| &#9745; | **Display options** | Fullscreen, VSync, and Nearest, Linear or Sharp scaling. |
+| &#9745; | **Fast-forward** | Hold to speed up play. |
+| &#9745; | **Replay capture** | Keeps a rolling recording of recent offline play on your computer, so a bug can be reproduced exactly. On by default. |
 
-**Replay Capture** is a separate default-on Mods feature with its own saved
-on/off choice. It records offline inputs and checkpoints for reproduction.
-Capture pauses during online matches and resumes offline; online session logs
-and determinism digests remain available. Recordings stay on your computer.
+## Getting started
 
-Qualification covers all 20 campaign stages, native stage exits and boss/ending
-handlers, all 114 authored areas' terrain, and representative distinct mechanics.
-Stage access, positioning, protection and boss damage are forced where useful;
-the checks let native pickup, collision, phase, transition and ending handlers
-produce their results. They do not establish ordinary combat difficulty or feel.
-Windows and Linux checks cover current-build snapshots, rewind/replay, complete
-native/interpreter world and audio continuation, local and mixed-seat sessions,
-forced rollback, matching peer digests, rematches and return to offline play.
-Online qualification uses a private current lobby server and loopback ICE links;
-it does not establish WAN/NAT coverage. SDL virtual-controller checks exercise
-saved device ownership for each local seat.
+Build the game from source with your original cartridge image.
 
+1. Install [Git](https://git-scm.com/), [Python 3.11 or newer](https://www.python.org/downloads/)
+   and [CMake](https://cmake.org/download/). On Windows, also install
+   [MSYS2](https://www.msys2.org/) with its MinGW-w64 GCC and Ninja packages
+   (`pacman -S mingw-w64-x86_64-gcc mingw-w64-x86_64-ninja`). Visual Studio 2022
+   also works.
+2. Clone the repository with its submodules:
 
-The dependency-free roster/layout tests build with
-`cmake -S tests -B build-coop/tests`, followed by the normal build and CTest
-commands. `tests/smb2_coop_probe.py --exe <cycle executable> --rom <USA ROM>
---out <new disposable directory>` verifies one through four seats in the built
-game, native/interpreter equivalence, persisted Mods activation, exact
-mid-selection save/load, and rejection of inconsistent roster snapshots. All
-probes are headless and preserve player saves/settings. The local compositor
-uses original character art and native HUD tiles; three players have a centered
-lower 4:3 view with side bars.
+   ```sh
+   git clone --recurse-submodules https://github.com/mstan/SuperMarioBros2Recomp.git
+   cd SuperMarioBros2Recomp
+   ```
 
-`tests/smb2_coop_world_probe.py --exe <cycle executable> --rom <USA ROM>
---out <new disposable directory> --rooms` drives a hidden, muted game through
-its TCP interface to verify independent movement, original-door separation and
-reunion, and an exact multi-room snapshot round trip. It uses isolated settings
-and requires the normal recomp-ui-enabled build for its paused snapshot check.
-Add `--pickup` to exercise the original grass pull and check that the carried
-vegetable follows P2 after P1 arrives. Co-op owns the explicit 4:3 split views;
-the single-player widescreen simulation extensions yield while co-op is active,
-without changing the saved widescreen selection.
-Use `--deaths` for individual waiting and team retry; `--first-fallen 1` exercises
-P1's separate native controller path. `--interp-only` and `--widescreen 16:9`
-also work with these runtime scenarios.
-`--transfer` extends the pickup case through three room transfers; `--doors`
-checks overlapping original animations and both completed transitions.
-`--progress 1|2|3|4` exercises the native first-stage exit, bonus input ownership,
-another approaching player and the next stage. `--warp 1|2|3|4` forces the native
-jar-entry state, then checks the original world-warp flow and party revival.
-Add `--race` to `--progress 2` or `--progress 4` for simultaneous warp/stage
-requests. `--game-over continue|new` checks retained or fresh roster behavior.
-`tests/smb2_coop_campaign_probe.py --exe <cycle executable> --rom <USA ROM>
---out <new disposable directory> --stage <0-18>` checks an authored stage exit.
-World 1-6 bosses use their original phase/death and terrain-door handlers with
-forced damage prerequisites. Other stages use native B crystal collection and
-Hawkmouth entry. Actual SDL action rows control the finisher's bonus and the
-party's next-stage entry.
-`--subspace 1|2|3|4` checks authored potion pickup, throwing, native door entry,
-the mushroom handler's shared upgrade, and timed return. With `--subspace 2`,
-add `--subspace-peer separate|overlap` for different windows and both upgrades,
-or staggered visits to the same cached window without another upgrade.
-`--jar 1|2|3|4` prepares World 1-2 and uses native Down input on its pointer jar;
-add `--jar-generic` for its regular jar. `--jar-peer` with seat 1 or 2 checks
-shared occupants, staggered returns and cached re-entry. Both return paths are
-saved and loaded immediately before the original above-top exit handler runs.
-`--pool` brings all four players through original doors, spreads their cameras,
-checks native actor identities/update counts, and compares the replacement
-object movement against 1,440 original-ROM arithmetic cases. The probes protect
-players to isolate these checks from ordinary combat, and each uses its own
-settings, Mods and recording directories.
-Use `tests/smb2_coop_probe.py --continue-from <current-build world checkpoint>`
-with its usual executable, ROM and output arguments to compare subsequent
-native/interpreter hardware hashes, complete world snapshots and rendered art.
-Pass the checkpoint's matching `--widescreen` setting when applicable.
+3. Build with your ROM. On Windows, from PowerShell:
 
-`tests/smb2_coop_platform_probe.py` checks authored terrain and moving platforms
-with the same executable, ROM and disposable output arguments. `--ice` exercises
-two characters accelerating in opposite directions on World 4-1 ice, then their
-original release friction while another room remains occupied. Fixed-frame
-native/interpreter continuations compare world state, hardware, pictures and
-audio. `--conveyors` checks simultaneous opposite World 7-2 belts, with exactly
-one pixel of floor motion per world step and unaffected teammates in another
-room. Both cases pass on Windows and Linux. Stage access, positions, health and
-damage protection are forced; terrain, movement and friction results are not.
-`--pow` exercises an original World 1-1 block's pickup, throw, shared-room quake,
-native enemy defeat and persistent consumption. `--stopwatch` forces four prior
-large vegetables, then checks the native fifth pickup, room-local enemy freeze,
-unaffected movement in another room, original countdown and expiry.
-`--star` forces four prior cherries, collects an authored fifth cherry and its
-original spawned star, then checks individual invincibility, hostile damage to
-another player, original expiry and music restoration. Players sharing a room
-each run the original player-timer tail; the room and enemies still tick once.
-These cases pass on Windows and Linux, including complete native/interpreter
-continuation for stopwatch and star. `tests/smb2_coop_history_probe.py --star`
-also checks rewind and exact recorded hardware/world replay across star expiry;
-use a protected checkpoint with no more than 32 star-timer ticks remaining so
-the whole scenario fits within retained rewind history.
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File nesrecomp\tools\build_cycle_windows.ps1 `
+     -ProjectRoot . -Rom "..\Super Mario Bros. 2 (USA).nes" -BuildDir build -BuildProfile release
+   ```
 
-`--authored-stage 0..19` derives real campaign areas from the original level
-tables; repeat `--authored-area` to target individual areas. All 114 authored
-areas pass native terrain checks across their pages, with landing or falling,
-independent horizontal input and jumping where the original geometry permits.
-Room headers are checked against the supplied ROM. Fully solid padding is
-identified explicitly. These checks use protected, positioned characters and
-do not substitute for the separate exit, boss, pickup and special-mechanic cases.
+   The game is `build\SuperMarioBros2Recomp.exe` (`build\Release\` with Visual Studio).
+4. Open the game. The launcher asks for your ROM and checks it. Set up your
+   keyboard or controller in **Controls**, choose features in **Mods**, then
+   select **Play**.
 
-## Downloads
-
-Get Windows x64 ZIPs and the Linux x86_64 AppImage from
-[Releases](https://github.com/mstan/SuperMarioBros2Recomp/releases/latest).
-New packages contain one Windows ZIP with co-op, widescreen and the separate
-default-on **Replay Capture** mod. Single-player gameplay starts with adaptive
-**Fit window** widescreen. Co-op adjusts the shared offline camera to the window
-and uses full 4:3 views in split screen. Saved Mods
-and input choices are preserved when updating; no settings or saves are shipped.
-Replay capture pauses during online matches and resumes offline; online
-session logs and determinism digests remain available.
-Release 1.2.0 adds the cooperative campaign.
-
-The Linux build targets Ubuntu 24.04 or a compatible newer distribution. Mark
-the AppImage executable with `chmod +x`, then run it. Without FUSE, use
-`--appimage-extract-and-run`. Keep it in a writable folder for portable settings.
-
-## Experimental widescreen mod
-
-In **Mods**, configure **Super Mario Bros. 2 USA Widescreen (Experimental)**.
-Choose Fit window, 16:9, 21:9 or 32:9, and place the health display at the screen
-edge or its native position. Enemy loading can follow the wide viewport or use
-the original screen range. Fresh packages enable adaptive **Fit window**;
-previously saved aspect and enable choices take precedence.
-
-The custom renderer reads the game's live decoded area, including terrain edits.
-The native view stays centered by default. The optional **Camera placement →
-Anchor to room edges (experimental)** setting avoids empty space at horizontal
-room ends. Vertical rooms keep their authored width; unused space takes the
-scene's backdrop color. Jars and potion-door Subspace keep their original width.
-Stock play uses the original renderer and game logic.
-
-See [WIDESCREEN.md](WIDESCREEN.md) for behavior, validation and experimental limits.
-
-Command-line preview:
-
-```powershell
-.\SuperMarioBros2Recomp.exe ..\smb2.nes --widescreen 32:9
-```
-
-Additional options: `--widescreen off`, `--widescreen-hud edges|center`, and
-`--widescreen-enemies viewport|native`, and `--widescreen-camera center|room-edges`.
-
-## Building
-
-Initialize the pinned dependencies with `git submodule update --init --recursive`,
-then use `setup.bat` or `setup.sh`. Cycle CPU is now the source default:
+On Linux, install CMake, Ninja, GCC/G++, Python 3.11+, `libsdl2-dev` and
+`libgl1-mesa-dev`, then:
 
 ```sh
-cmake -S . -B build-cycle -DNESRECOMP_ROM="/path/to/Super Mario Bros. 2 (USA).nes"
-cmake --build build-cycle --config Release
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DNESRECOMP_BUILD_PROFILE=release \
+  -DNESRECOMP_ROM="/path/to/Super Mario Bros. 2 (USA).nes"
+cmake --build build
 ```
 
-CMake verifies the ROM and generates cycle C from `game-cycle.toml` and the
-interpreter seed file. Do not edit generated C.
-See [CYCLE-MIGRATION.md](CYCLE-MIGRATION.md) for validation and save-state changes.
+### Playing co-op
 
-The pinned [SMB2 disassembly](https://github.com/Xkeeper0/smb2) documents the USA
-addresses. On Windows, `python tools/gen_widescreen_symbols.py --rom smb2.nes`
-assembles and verifies its PRG/CHR payload against the ROM before refreshing
-`smb2_symbols.h`.
+1. In **Mods**, enable **Co-Op**, then choose **Party size** (2, 3 or 4
+   players) and **Camera** (**Shared camera** or **Split screen**).
+2. In the launcher's input settings, give each player their own keyboard or
+   controller.
+3. Start a new game. Player 1 picks first, then each player's cursor appears
+   in turn; Left and Right skip characters that are already taken.
 
-Release packages come from the engine's packager: `tools/make_release.ps1 -Rom
-"path/to/stock.nes" [-Version X.Y.Z]` on Windows (`-SkipBuild` reuses a build),
-or `bash tools/build-linux.sh --rom "/path/to/stock.nes"` on Linux. Packages
-stage the shared launcher and the co-op, widescreen and Replay Capture
-manifests; ROMs, generated guest code, saves, local settings and recordings are
-excluded. These commands create local artifacts; they do not publish them.
-TCP diagnostics start only when requested with `--tcp`. Linux prerequisites are
-CMake, Ninja, GCC/G++, Python 3.11+, `libsdl2-dev`, `libgl1-mesa-dev`, `curl`,
-`file` and `patchelf`. Use a fresh output directory for each packaging run.
+A fallen player waits for the next stage; if everyone falls, the team spends
+one shared life and retries. Any player finishing a stage advances the whole
+team. Changing the party size needs a restart.
 
-This repository uses the [PolyForm Noncommercial License 1.0.0](LICENSE).
+For online play, set the party size in **Mods**, then host or join from
+**Netplay**. Each PC plays one player and shows that player's own view. The
+host's party size is used.
+
+### Which ROM?
+
+Use the original USA cartridge, first revision (PRG0). The launcher checks the
+game data without the 16-byte iNES header, and accepts both iNES and NES 2.0
+headers.
+
+| No-Intro name | PRG+CHR CRC32 (without header) |
+|---|---|
+| Super Mario Bros. 2 (USA) | `57AC67AF` |
+
+## Controls
+
+Change any of these in the launcher's **Controls** page. Player 1 starts on
+the keyboard and the first controller; other players use the next controllers.
+
+| Action | Keyboard | Controller |
+|---|---|---|
+| D-pad | Arrow keys | D-pad |
+| A / B | Z / X | A / X |
+| Start / Select | Enter / Backslash | Start / Back |
+| Menu | Esc | Right bumper |
+| Fast-forward | Tab | Right trigger |
+| Save-state browser | F7 | Back + left stick click |
+| Rewind | F8 | Back + right stick click |
+| Fullscreen | F11 | |
+| Screenshot | F12 | |
+
+Save states and rewind are not available during online play.
+
+## Reporting problems
+
+[Open an issue](https://github.com/mstan/SuperMarioBros2Recomp/issues) with
+the commit you built, your enabled mods (including co-op party size and
+camera), and steps to reproduce the problem. For gameplay bugs, **Replay
+capture** helps most: quit the game, then zip the newest `*-replay-*` files
+from the `diagnostics` folder beside the program, together with the session
+`.log`. For online problems, include the session logs from every player.
+Leave your ROM out of the attachment.
+
+<details>
+<summary>Building from source and technical details</summary>
+
+## Build details
+
+The build reads your ROM and translates the game's 6502 code into C inside
+the build folder. Nothing from the ROM is stored in this repository. The
+pinned [nesrecomp](https://github.com/mstan/nesrecomp) engine provides the
+recompiler, runtime and build scripts, and
+[recomp-ui](https://github.com/RetroPortingToolKit/recomp-ui) provides the
+launcher. The pinned [SMB2 disassembly](https://github.com/Xkeeper0/smb2)
+documents the game's addresses.
+
+- `-BuildProfile release` is the optimized player build. Leave it out for the
+  faster-compiling `quick` profile used during development.
+- `tools\make_release.ps1 -Rom <ROM>` builds and packages a Windows ZIP without
+  the ROM (`-SkipBuild` reuses a build). On Linux,
+  `bash tools/build-linux.sh --rom <ROM>` builds an AppImage; it also needs
+  `curl`, `file` and `patchelf`.
+- `--widescreen off|fit|16:9|21:9|32:9`, `--widescreen-hud edges|center`,
+  `--widescreen-enemies viewport|native` and
+  `--widescreen-camera center|room-edges` override the Widescreen settings
+  for one run.
+
+Behavior and limits are described in [WIDESCREEN.md](WIDESCREEN.md). The
+co-op and widescreen check scripts are in `tests/`.
+
+## Repository layout
+
+| Path | Purpose |
+|------|---------|
+| `game.toml`, `game-cycle.toml`, `cyc_seeds.txt` | Recompiler settings for this game |
+| `smb2_coop*.c` | Co-op: roster, shared world, split views and audio |
+| `game_widescreen.c` | Widescreen rendering |
+| `mods/` | Co-op and Widescreen options |
+| `tests/` | Co-op and widescreen check scripts |
+| `tools/` | Packaging and symbol tools |
+| `disasm/smb2/` | Pinned SMB2 disassembly |
+| `nesrecomp/` | Pinned engine submodule |
+| `recomp-ui/` | Pinned launcher submodule |
+
+</details>
 
 ## License
 
@@ -230,6 +202,17 @@ donations, sponsorships, and advertising revenue, including support for broader
 development initiatives. Payment must not buy access to the software, games
 built with it, or their updates, features, or game content, including early access.
 
-Matthew Stanley has authority from the relevant copyright holders to grant
-these permissions for the project's PolyForm-covered code. Third-party
-components and code explicitly licensed under other terms retain those terms.
+Third-party components and code explicitly licensed under other terms retain those terms.
+
+The *Super Mario Bros. 2* ROM and any data extracted from it are **not** in
+this repository and are not licensed for redistribution.
+
+---
+
+<p align="center">
+  <sub><b>R.A.I.D. — Retro AI Development</b> · a Discord for AI-assisted retro reverse-engineering, decomp &amp; recomp</sub>
+</p>
+
+<p align="center">
+  <a href="https://discord.gg/Ad9BwSzctP"><img src=".github/raid-discord.png" alt="Join the Retro AI Development (R.A.I.D.) Discord" width="200"></a>
+</p>
