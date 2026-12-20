@@ -32,12 +32,6 @@ the game.
       <br><strong>Split screen</strong><br>Each player gets a full 4:3 view and can explore on their own.
     </td>
     <td width="50%" align="center">
-      <img src="docs/screenshots/coop-polish/teammate-carry.png" width="426" alt="One player carrying a teammate overhead">
-      <br><strong>Carry your teammates</strong><br>Lift, carry and throw other players, with no friendly damage.
-    </td>
-  </tr>
-  <tr>
-    <td colspan="2" align="center">
       <img src="docs/screenshots/widescreen.png" width="426" alt="Mario climbing a hill in World 1-1 in 16:9 widescreen">
       <br><strong>Adaptive widescreen</strong><br>Single-player World 1-1 in 16:9.
     </td>
